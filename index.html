@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lueurs des abysses</title>
+<meta name="claude:search" content="Lueurs des abysses est un jeu incrémental 2D (clicker, idle game) dans les profondeurs de l’océan. On touche une perle lumineuse pour récolter des lueurs, puis on achète des créatures bioluminescentes — plancton, méduses, hippocampes, poissons-lanternes, baleines, léviathans — qui peuplent la scène et produisent toutes seules. Combos, coups critiques, bulles dorées, améliorations, trophées et grande marée (prestige), sur un fond sarcelle profond avec particules et sons synthétisés.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@400;600;700;800&display=swap">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div class="app">
+  <main class="scene" id="sceneWrap">
+    <canvas id="scene" tabindex="0" aria-label="Scène sous-marine : touchez la perle pour récolter de la lueur (touche Espace)"></canvas>
+    <div class="brand"><i></i>Lueurs des abysses</div>
+    <button class="icon-btn" id="mute" type="button" aria-label="Couper le son" aria-pressed="false">
+      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path class="spk" d="M4 9v6h4l5 4V5L8 9H4z"/><path class="wave" d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12"/><path class="cross" d="M16 9l6 6M22 9l-6 6"/></svg>
+    </button>
+    <div class="hud">
+      <div class="bank" id="bankBox"><span id="bank">0</span></div>
+      <div class="unit">lueurs</div>
+      <div class="rate"><b id="rate">0</b> par seconde</div>
+      <div class="buffs" id="buffs"></div>
+    </div>
+    <div class="toasts" id="toasts" aria-live="polite"></div>
+  </main>
+
+  <aside class="panel">
+    <nav class="tabs" role="tablist" aria-label="Menus du jeu">
+      <button type="button" role="tab" data-tab="shop" aria-selected="true">Créatures</button>
+      <button type="button" role="tab" data-tab="upg" aria-selected="false">Améliorations <span class="pill" id="upgCount" hidden></span></button>
+      <button type="button" role="tab" data-tab="ach" aria-selected="false">Trophées <span class="tab-n" id="achCount"></span></button>
+      <button type="button" role="tab" data-tab="tide" aria-selected="false">Marée <span class="pill" id="tideDot" hidden>!</span></button>
+      <button type="button" role="tab" data-tab="opt" aria-selected="false">Journal</button>
+    </nav>
+
+    <div class="tab-body" id="tabBody">
+      <section data-pane="shop">
+        <div class="qty" role="group" aria-label="Quantité à acheter">
+          <button type="button" data-q="1" aria-pressed="true">×1</button>
+          <button type="button" data-q="10" aria-pressed="false">×10</button>
+          <button type="button" data-q="100" aria-pressed="false">×100</button>
+          <button type="button" data-q="0" aria-pressed="false">Max</button>
+        </div>
+        <div id="shop"></div>
+      </section>
+
+      <section data-pane="upg" hidden>
+        <div id="upgs"></div>
+        <p class="empty" id="upgEmpty">Rien à acheter pour l’instant. Continuez à toucher la perle et à agrandir votre récif : de nouvelles améliorations apparaîtront ici.</p>
+        <h2 class="sub-h">Acquises <span id="upgOwnedN"></span></h2>
+        <div class="owned-grid" id="upgOwned"></div>
+      </section>
+
+      <section data-pane="ach" hidden>
+        <h2>Trophées</h2>
+        <p class="lead" id="achSub"></p>
+        <div class="ach-grid" id="achGrid"></div>
+      </section>
+
+      <section data-pane="tide" hidden>
+        <h2>La grande marée</h2>
+        <p class="lead">Une vague immense emporte tout : lueurs, créatures et améliorations. En se retirant, elle laisse des perles de nacre. Chaque perle augmente pour toujours la production et les clics de 10&nbsp;%.</p>
+        <div class="tide-stats">
+          <div><span>Perles de nacre</span><b id="tPerles">0</b></div>
+          <div><span>Bonus permanent</span><b id="tBonus">+0 %</b></div>
+          <div class="hl"><span>Perles à gagner</span><b id="tGain">0</b></div>
+        </div>
+        <div class="progress" aria-hidden="true"><i id="tBar"></i></div>
+        <p class="small" id="tNext"></p>
+        <button type="button" class="cta" id="tideBtn">Déclencher la grande marée</button>
+      </section>
+
+      <section data-pane="opt" hidden>
+        <h2>Journal de plongée</h2>
+        <dl class="stats" id="stats"></dl>
+        <h2>Réglages</h2>
+        <div class="opts">
+          <button type="button" class="tog" id="optSound" aria-pressed="true"><span class="sw"></span>Son</button>
+          <button type="button" class="tog" id="optFx" aria-pressed="true"><span class="sw"></span>Particules abondantes</button>
+        </div>
+        <h2>Sauvegarde</h2>
+        <p class="small">La partie s’enregistre toute seule dans ce navigateur. Copiez le code pour la reprendre ailleurs, ou collez un code puis chargez-le.</p>
+        <label class="sr" for="saveText">Code de sauvegarde</label>
+        <textarea id="saveText" rows="3" spellcheck="false" placeholder="Code de sauvegarde"></textarea>
+        <div class="btns">
+          <button type="button" class="btn" id="btnExport">Copier ma sauvegarde</button>
+          <button type="button" class="btn" id="btnImport">Charger ce code</button>
+          <button type="button" class="btn" id="btnSave">Enregistrer</button>
+        </div>
+        <button type="button" class="btn danger" id="btnReset">Tout recommencer</button>
+      </section>
+    </div>
+  </aside>
+</div>
+
+<div class="modal" id="modal" hidden>
+  <div class="card" role="dialog" aria-modal="true" aria-labelledby="mTitle">
+    <h2 id="mTitle"></h2>
+    <div class="m-body" id="mBody"></div>
+    <div class="m-acts" id="mActs"></div>
+  </div>
+</div>
+
+<script src="js/data.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/sprites.js"></script>
+<script src="js/game.js"></script>
+</body>
+</html>
