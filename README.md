@@ -1,54 +1,41 @@
-# Lueurs des abysses
+# Mine de rien
 
-Un jeu incrémental (clicker / idle) en 2D, dans les profondeurs de l’océan.
-Touchez la perle lumineuse pour récolter des **lueurs**, puis peuplez l’abysse de
-créatures bioluminescentes qui produisent pour vous.
+Un petit jeu 2D en français, sans dépendance, qui tourne directement dans le navigateur.
 
-Aucune dépendance, aucun outil de build : du HTML, du CSS et du JavaScript,
-dessinés sur un `<canvas>` et sonorisés avec la Web Audio API.
+Odile la taupe vient d'acheter un terrier… à crédit. Chaque jour, elle descend à la mine avec un nombre limité de coups de pioche pour casser des roches et remplir sa bourse. Le soir, au terrier, il faut payer les factures avant l'échéance et améliorer son matériel. Une facture impayée, et c'est la faillite.
 
-## Jouer
+## Lancer le jeu
 
-Ouvrez `index.html` dans un navigateur, ou servez le dossier :
+Ouvrez `index.html` dans un navigateur récent. Pour éviter les restrictions de certains navigateurs sur les fichiers locaux, vous pouvez aussi lancer un petit serveur :
 
 ```bash
 python3 -m http.server 8000
 ```
 
-puis rendez-vous sur <http://localhost:8000>.
+puis ouvrir <http://localhost:8000>.
 
-## Ce qui rend le jeu satisfaisant
+## Comment jouer
 
-- La perle s’écrase et rebondit comme un ressort à chaque toucher, avec ondes, étincelles et bulles.
-- Des éclats de lumière volent de la perle jusqu’au compteur, qui pulse à leur arrivée ; le compteur défile au lieu de sauter.
-- **Combo** : cliquer en rythme remplit un anneau autour de la perle (jusqu’à ×3) et fait monter la note du « ploc » sur une gamme pentatonique.
-- **Coups critiques** (×10, puis ×15 et ×25) avec secousse de l’écran.
-- Chaque créature achetée apparaît dans la scène, nage, pulse et envoie sa lumière à la perle : le récif se remplit à mesure que vous progressez.
-- **Bulles dorées** à attraper : trésor, *Frénésie* (production ×7) ou *Déferlante* (clics ×77).
-- Toucher l’eau ailleurs fait des ronds et des bulles, juste pour le plaisir.
+- **À la mine** : cliquez sur une roche pour la frapper, ou maintenez le clic pour frapper en continu. Chaque coup coûte un coup de pioche, même dans le vide. La journée s'arrête quand il n'en reste plus.
+- **Points faibles** : l'étoile qui scintille sur chaque roche fait triple dégâts. Elle change de place à chaque coup.
+- **Combo** : les coups qui touchent font monter le combo, qui augmente les gains. Un coup dans le vide le remet à zéro.
+- **Roches spéciales** : les gourdes rendent des coups de pioche, les pierres-pétards explosent et abîment les roches voisines, les géodes et les filons d'or rapportent gros. Une pépite filante traverse parfois l'écran : l'attraper ne coûte rien.
+- **Au terrier** : payez les factures avant leur échéance. Payer en avance donne de la réputation, qui augmente les gains. Dépensez le reste à l'atelier (dégâts, endurance, lampe frontale, tri des pépites…), forgez une meilleure pioche et creusez plus profond.
+- **Tante Hermine** : si une facture n'est pas payée à temps, elle peut avancer l'argent une fois par vie, contre un remboursement de 150 % trois jours plus tard.
+- **Faillite** : sans argent ni prêt, c'est la faillite. Vous perdez l'atelier, mais les factures payées rapportent des souvenirs. À la brocante, ils achètent des porte-bonheur permanents : plus de coups, plus de dégâts, de nouvelles pioches, la carte des niveaux profonds…
+- **Victoire** : la seizième facture est le rachat du terrier. Payez-la pour gagner la saison. La suivante recommence avec des factures six fois plus chères.
 
-## Contenu
-
-| | |
-|---|---|
-| Créatures | 9 espèces : plancton, méduse, hippocampe, poisson-lanterne, nautile, pieuvre, raie manta, baleine, léviathan |
-| Améliorations | 86 : clics, critiques, combo, bulles dorées, production globale, hors ligne, et 7 paliers par créature |
-| Trophées | 32, chacun ajoute +1 % à toute la production |
-| Prestige | **La grande marée** : tout recommencer contre des perles de nacre (+10 % de production et de clics chacune) |
-
-La partie s’enregistre automatiquement dans le navigateur (toutes les 15 s et à la fermeture).
-Les créatures continuent de récolter pendant votre absence (50 %, puis 100 % avec une amélioration, jusqu’à 12 h).
-Un code de sauvegarde permet de transférer sa partie ; l’onglet *Journal* regroupe statistiques et réglages.
-
-Raccourci : la touche **Espace** touche la perle.
+Au clavier : les flèches choisissent une roche et Espace frappe.
 
 ## Organisation du code
 
 | Fichier | Rôle |
-|---|---|
-| `index.html` | Structure de la page : scène, compteur, panneau à onglets |
-| `css/style.css` | Mise en page, panneau, animations de l’interface |
-| `js/data.js` | Créatures, améliorations, trophées, mise en forme des nombres |
-| `js/audio.js` | Effets sonores synthétisés |
-| `js/sprites.js` | Dessin procédural des créatures et des icônes |
-| `js/game.js` | État, économie, scène animée, interface, sauvegarde |
+| --- | --- |
+| `index.html` | Structure de la page : mine, terrier, brocante, fenêtres |
+| `css/style.css` | Mise en page et style du terrier et de l'interface |
+| `js/data.js` | Données et règles : roches, pioches, atelier, porte-bonheur, factures |
+| `js/audio.js` | Sons synthétisés avec la Web Audio API |
+| `js/draw.js` | Dessin procédural du décor, des roches, de la pioche et des pièces |
+| `js/game.js` | Boucle de jeu, effets, interface et sauvegarde |
+
+La partie est sauvegardée automatiquement dans le navigateur (`localStorage`). Le bouton « Options » permet de couper le son, de réduire les effets et d'effacer la partie.
