@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Mine de rien</title>
+<meta name="claude:search" content="Mine de rien : jeu 2D où une taupe casse des roches à la pioche pour payer ses factures avant l'échéance.">
+<meta name="description" content="Une taupe endettée, une pioche, des factures. Cassez des roches, visez les points faibles et payez avant l'échéance.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,800&family=Nunito:wght@500;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div id="app">
+
+  <!-- ===== La mine (une journée de travail) ===== -->
+  <main id="mine" class="mine" aria-label="La mine">
+    <canvas id="cv" tabindex="0" aria-label="Paroi de la mine. Cliquez sur les roches pour les casser. Au clavier : flèches pour choisir une roche, Espace pour frapper."></canvas>
+    <div class="hud">
+      <div class="hud-row">
+        <div class="chip money" id="hMoneyBox"><span class="coin-ico" aria-hidden="true"></span><b id="hMoney">0</b></div>
+        <div class="chip day"><span id="hDay">Jour 1</span><span class="sub" id="hDepth">Galerie de surface</span></div>
+        <button class="chip icon" id="btnMineSound" aria-label="Couper le son" title="Son">
+          <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/><path class="snd-on" d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path class="snd-off" d="M16 9l5 6M21 9l-5 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        </button>
+      </div>
+      <div class="swings" id="hSwingBox">
+        <div class="bar"><i id="hBar"></i></div>
+        <span class="lbl"><b id="hSwings">24</b> coups de pioche</span>
+      </div>
+      <div class="combo" id="hCombo" aria-live="off"><b id="hComboN">0</b><span id="hComboM">×1</span></div>
+    </div>
+    <p class="pw-hint" id="pwHint" hidden></p>
+    <div class="powers" id="powers" role="group" aria-label="Pouvoirs"></div>
+  </main>
+
+  <!-- ===== Le terrier (entre deux journées) ===== -->
+  <section id="home" class="home" hidden aria-label="Le terrier">
+    <header class="home-top">
+      <svg class="mole" viewBox="0 0 120 110" aria-hidden="true">
+        <ellipse cx="60" cy="74" rx="42" ry="34" fill="#5b4636" stroke="#2a1a12" stroke-width="3.5"/>
+        <ellipse cx="60" cy="84" rx="24" ry="20" fill="#8a6c55"/>
+        <path d="M28 92c-8 4-12 10-8 13 5 2 11-3 14-9M92 92c8 4 12 10 8 13-5 2-11-3-14-9" fill="#f0a3a3" stroke="#2a1a12" stroke-width="3" stroke-linejoin="round"/>
+        <circle cx="47" cy="62" r="3.6" fill="#2a1a12"/><circle cx="73" cy="62" r="3.6" fill="#2a1a12"/>
+        <circle cx="48.2" cy="60.8" r="1.2" fill="#fff"/><circle cx="74.2" cy="60.8" r="1.2" fill="#fff"/>
+        <path d="M38 76l-14-3M38 80l-14 2M82 76l14-3M82 80l14 2" stroke="#2a1a12" stroke-width="2" stroke-linecap="round"/>
+        <ellipse cx="60" cy="74" rx="10" ry="7.5" fill="#f29aa0" stroke="#2a1a12" stroke-width="3"/>
+        <ellipse cx="57" cy="72" rx="3" ry="2" fill="#ffd3d6"/>
+        <path d="M24 50c0-22 16-34 36-34s36 12 36 34z" fill="#e2a63b" stroke="#2a1a12" stroke-width="3.5" stroke-linejoin="round"/>
+        <path d="M18 50h84" stroke="#2a1a12" stroke-width="7" stroke-linecap="round"/><path d="M18 50h84" stroke="#c98a2a" stroke-width="3" stroke-linecap="round"/>
+        <rect x="50" y="22" width="20" height="16" rx="5" fill="#f3e6cc" stroke="#2a1a12" stroke-width="3"/>
+        <circle cx="60" cy="30" r="4.5" fill="#fff3b0"/>
+      </svg>
+      <div class="home-title">
+        <h1>Le terrier <span class="muted" id="tMorning">matin du jour 1</span></h1>
+        <p class="flavor" id="tFlavor">Odile la taupe enfile son casque. Les factures, elles, n'attendent pas.</p>
+      </div>
+      <div class="top-btns">
+        <button class="btn ghost small" id="btnOptions">Options</button>
+        <button class="btn ghost small" id="btnBankrupt">Faire faillite</button>
+      </div>
+      <div class="home-stats">
+        <div class="stat big"><span class="coin-ico" aria-hidden="true"></span><b id="tMoney">0</b><span class="lbl">pièces</span></div>
+        <div class="stat"><b id="tRep">0</b><span class="lbl" id="tRepL">réputation</span></div>
+        <div class="stat"><b id="tLoans">1</b><span class="lbl">prêt de Tante Hermine</span></div>
+      </div>
+    </header>
+
+    <div class="home-cols">
+      <section class="card ledger" aria-labelledby="billsH">
+        <div class="card-h">
+          <h2 id="billsH">Factures</h2>
+          <span class="muted" id="tProgressL">0 / 16 réglées</span>
+        </div>
+        <div class="progress" aria-hidden="true"><i id="tProgress"></i><span class="house" title="Rachat du terrier"></span></div>
+        <div id="billList" class="bill-list"></div>
+        <p class="next-bill" id="nextBill"></p>
+        <details class="paid-list" id="paidBox">
+          <summary>Factures réglées <span id="paidCount">0</span></summary>
+          <ul id="paidList"></ul>
+        </details>
+      </section>
+
+      <section class="card workshop" aria-labelledby="shopH">
+        <div class="card-h">
+          <h2 id="shopH">Atelier</h2>
+          <span class="muted">perdu en cas de faillite</span>
+        </div>
+        <div id="shopSpecial" class="shop"></div>
+        <div id="shopList" class="shop"></div>
+      </section>
+    </div>
+
+    <footer class="home-foot">
+      <p class="foot-hint" id="footHint"></p>
+      <button class="btn go" id="btnDescend">
+        <span class="go-main">Descendre à la mine</span>
+        <span class="go-sub" id="goSub">24 coups de pioche</span>
+      </button>
+    </footer>
+  </section>
+
+  <!-- ===== La brocante (après une faillite ou une victoire) ===== -->
+  <section id="brocante" class="home brocante" hidden aria-label="La brocante">
+    <header class="broc-top">
+      <div class="stamp-big" id="bStamp">Faillite</div>
+      <div>
+        <h1 id="bTitle">Faillite au jour 12</h1>
+        <p class="flavor" id="bText"></p>
+      </div>
+      <div class="top-btns"><button class="btn ghost small" id="btnOptions2">Options</button></div>
+      <div class="home-stats">
+        <div class="stat big"><span class="souv-ico" aria-hidden="true"></span><b id="bSouv">0</b><span class="lbl">points de souvenir</span></div>
+      </div>
+    </header>
+    <section class="card draw-card" aria-labelledby="drawH">
+      <div class="card-h">
+        <h2 id="drawH">Le tirage de la brocante</h2>
+        <span class="muted" id="drawHint"></span>
+      </div>
+      <div id="drawList" class="draw"></div>
+    </section>
+    <section class="card tree-card" aria-labelledby="treeH">
+      <div class="card-h">
+        <h2 id="treeH">Arbre de compétences</h2>
+        <span class="muted">gardé d'une vie à l'autre</span>
+      </div>
+      <p class="tree-info" id="treeInfo" aria-live="polite"></p>
+      <div id="tree" class="tree"></div>
+    </section>
+    <footer class="home-foot">
+      <p class="foot-hint" id="bFootHint">Les points non dépensés sont gardés pour le prochain tirage.</p>
+      <button class="btn go" id="btnNewLife"><span class="go-main">Commencer une nouvelle vie</span><span class="go-sub" id="nlSub">Un nouveau terrier, de nouvelles factures</span></button>
+    </footer>
+  </section>
+
+  <div id="toasts" aria-live="polite"></div>
+
+  <div id="modal" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="mTitle">
+    <div class="sheet">
+      <h2 id="mTitle"></h2>
+      <div id="mBody"></div>
+      <div class="acts" id="mActs"></div>
+    </div>
+  </div>
+</div>
+
+<script src="js/data.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/draw.js"></script>
+<script src="js/game.js"></script>
+</body>
+</html>
