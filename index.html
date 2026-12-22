@@ -109,18 +109,26 @@
       </div>
       <div class="top-btns"><button class="btn ghost small" id="btnOptions2">Options</button></div>
       <div class="home-stats">
-        <div class="stat big"><span class="souv-ico" aria-hidden="true"></span><b id="bSouv">0</b><span class="lbl">souvenirs</span></div>
+        <div class="stat big"><span class="souv-ico" aria-hidden="true"></span><b id="bSouv">0</b><span class="lbl">points de souvenir</span></div>
       </div>
     </header>
-    <section class="card" aria-labelledby="charmH">
+    <section class="card draw-card" aria-labelledby="drawH">
       <div class="card-h">
-        <h2 id="charmH">Porte-bonheur de la brocante</h2>
-        <span class="muted">gardés pour toujours</span>
+        <h2 id="drawH">Le tirage de la brocante</h2>
+        <span class="muted" id="drawHint"></span>
       </div>
-      <div id="charmList" class="shop charms"></div>
+      <div id="drawList" class="draw"></div>
+    </section>
+    <section class="card tree-card" aria-labelledby="treeH">
+      <div class="card-h">
+        <h2 id="treeH">Arbre de compétences</h2>
+        <span class="muted">gardé d'une vie à l'autre</span>
+      </div>
+      <p class="tree-info" id="treeInfo" aria-live="polite"></p>
+      <div id="tree" class="tree"></div>
     </section>
     <footer class="home-foot">
-      <p class="foot-hint">Les porte-bonheur restent d'une vie à l'autre.</p>
+      <p class="foot-hint" id="bFootHint">Les points non dépensés sont gardés pour le prochain tirage.</p>
       <button class="btn go" id="btnNewLife"><span class="go-main">Commencer une nouvelle vie</span><span class="go-sub" id="nlSub">Un nouveau terrier, de nouvelles factures</span></button>
     </footer>
   </section>

@@ -16,13 +16,20 @@ puis ouvrir <http://localhost:8000>.
 
 ## Comment jouer
 
-- **À la mine** : cliquez sur une roche pour la frapper, ou maintenez le clic pour frapper en continu. Chaque coup coûte un coup de pioche, même dans le vide. La journée s'arrête quand il n'en reste plus.
+- **À la mine** : cliquez sur une roche pour la frapper, ou maintenez le clic pour frapper en continu. Chaque coup coûte un coup de pioche, même dans le vide. Une journée commence avec 20 coups et ne dépasse jamais une soixantaine : elle dure moins d'une minute.
 - **Points faibles** : l'étoile qui scintille sur chaque roche fait triple dégâts. Elle change de place à chaque coup.
 - **Combo** : les coups qui touchent font monter le combo, qui augmente les gains. Un coup dans le vide le remet à zéro.
-- **Roches spéciales** : les gourdes rendent des coups de pioche, les pierres-pétards explosent et abîment les roches voisines, les géodes et les filons d'or rapportent gros. Une pépite filante traverse parfois l'écran : l'attraper ne coûte rien.
+- **Roches spéciales** : les gourdes rendent quelques coups de pioche (au plus la moitié de la journée), les pierres-pétards explosent et abîment les roches voisines, les géodes et les filons d'or rapportent gros. Une pépite filante traverse parfois l'écran : l'attraper ne coûte rien.
 - **Au terrier** : payez les factures avant leur échéance. Payer en avance donne de la réputation, qui augmente les gains. Dépensez le reste à l'atelier (dégâts, endurance, lampe frontale, tri des pépites…), forgez une meilleure pioche et creusez plus profond.
 - **Tante Hermine** : si une facture n'est pas payée à temps, elle peut avancer l'argent une fois par vie, contre un remboursement de 150 % trois jours plus tard.
-- **Faillite** : sans argent ni prêt, c'est la faillite. Vous perdez l'atelier, mais les factures payées rapportent des souvenirs. À la brocante, ils achètent des porte-bonheur permanents : plus de coups, plus de dégâts, de nouvelles pioches, la carte des niveaux profonds…
+- **Faillite** : sans argent ni prêt, c'est la faillite. Vous perdez l'atelier, la pioche et la profondeur, mais les factures payées rapportent des points de souvenir.
+- **Arbre de compétences** : après chaque faillite (ou victoire), trois compétences disponibles sont tirées au hasard parmi les trente de l'arbre. Vous en choisissez une et dépensez vos points pour l'améliorer, autant de niveaux que vos points le permettent. Tant que vous n'avez rien dépensé, vous pouvez changer d'avis ; si la compétence choisie arrive au maximum, vous pouvez prendre une autre carte du tirage. Les points restants sont gardés pour le tirage suivant, et l'arbre est gardé d'une vie à l'autre.
+- **Les cinq branches** : chaque branche part d'une compétence de base ; améliorer une compétence au moins une fois débloque les suivantes.
+  - *Force* : dégâts, points faibles, coup d'ouverture, onde de choc, fureur, coup de maître.
+  - *Souffle* : coups de pioche en plus, coups gratuits, gourdes, dernier effort, vitesse, combo qui résiste aux ratés.
+  - *Fortune* : gains, pépites, filons plus fréquents, intérêts du matin, héritage, roches en or massif.
+  - *Terrier* : délais des factures, prêts de Tante Hermine, réputation, factures moins chères.
+  - *Exploration* : lampe, pioches et profondeurs moins chères, pioche et profondeur de départ, roches en plus.
 - **Victoire** : la seizième facture est le rachat du terrier. Payez-la pour gagner la saison. La suivante recommence avec des factures six fois plus chères.
 
 Au clavier : les flèches choisissent une roche et Espace frappe.
@@ -31,9 +38,9 @@ Au clavier : les flèches choisissent une roche et Espace frappe.
 
 | Fichier | Rôle |
 | --- | --- |
-| `index.html` | Structure de la page : mine, terrier, brocante, fenêtres |
+| `index.html` | Structure de la page : mine, terrier, brocante (tirage et arbre), fenêtres |
 | `css/style.css` | Mise en page et style du terrier et de l'interface |
-| `js/data.js` | Données et règles : roches, pioches, atelier, porte-bonheur, factures |
+| `js/data.js` | Données et règles : roches, pioches, atelier, arbre de compétences, factures |
 | `js/audio.js` | Sons synthétisés avec la Web Audio API |
 | `js/draw.js` | Dessin procédural du décor, des roches, de la pioche et des pièces |
 | `js/game.js` | Boucle de jeu, effets, interface et sauvegarde |

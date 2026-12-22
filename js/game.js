@@ -15,7 +15,7 @@
       v: 1, life: 1, wins: 0, day: 1, phase: 'home',
       money: 0, pick: 0, up: {}, depth: 0, rep: 0,
       bills: [], nextBill: 0, paidLife: 0, loansUsed: 0, lastEarned: 0,
-      charms: {}, souvenirs: 0,
+      skills: {}, souvenirs: 0, draw: null,
       mineDay: null, broke: null, intro: false,
       stats: { days: 0, rocks: 0, coins: 0, best: 0, crits: 0, hits: 0, misses: 0, faillites: 0, nuggets: 0, paid: 0 },
       opts: { sound: true, fx: !reduceMotion },
@@ -32,7 +32,17 @@
     s.nextBill = clamp(Math.floor(s.nextBill), 0, FINAL_BILL + 1);
     if (['home', 'mine', 'brocante'].includes(o.phase)) s.phase = o.phase;
     if (o.up) for (const u of UPGRADES) if (typeof o.up[u.id] === 'number') s.up[u.id] = clamp(Math.floor(o.up[u.id]), 0, u.max);
-    if (o.charms) for (const c of CHARMS) if (typeof o.charms[c.id] === 'number') s.charms[c.id] = clamp(Math.floor(o.charms[c.id]), 0, c.max);
+    if (o.skills) for (const k of SKILLS) if (typeof o.skills[k.id] === 'number') s.skills[k.id] = clamp(Math.floor(o.skills[k.id]), 0, k.max);
+    if (!o.skills && o.charms) {
+      // anciennes sauvegardes : les porte-bonheur deviennent des compétences de l'arbre
+      const MAP = { fer: 's1', gants: 'f1', piece: 'o1', trefle: 'e1', heritage: 'o5', carnet: 't1', hermine: 't2' };
+      for (const [old, id] of Object.entries(MAP)) if (typeof o.charms[old] === 'number') s.skills[id] = clamp(Math.floor(o.charms[old]), 0, SKILL[id].max);
+      for (const k of SKILLS) if (s.skills[k.id] && k.req.some((q) => !s.skills[q])) for (const q of k.req) s.skills[q] = Math.max(1, s.skills[q] || 0);
+    }
+    if (o.draw && Array.isArray(o.draw.ids)) {
+      const ids = o.draw.ids.filter((id) => SKILL[id]).slice(0, 3);
+      s.draw = { ids, chosen: ids.includes(o.draw.chosen) ? o.draw.chosen : null, spent: num(o.draw.spent, 0) };
+    }
     if (Array.isArray(o.bills)) {
       s.bills = o.bills.filter((b) => b && typeof b.amt === 'number' && isFinite(b.amt) && typeof b.due === 'number').slice(-80).map((b) => ({
         k: typeof b.k === 'number' ? b.k : -1, name: String(b.name || 'Facture').slice(0, 60), amt: Math.max(0, b.amt), due: Math.floor(b.due),
@@ -47,7 +57,7 @@
     s.intro = !!o.intro;
     const m = o.mineDay;
     if (m && typeof m.swings === 'number') {
-      s.mineDay = { swings: Math.floor(num(m.swings, 0)), max: num(m.max, 24, 1), earned: num(m.earned, 0), broken: num(m.broken, 0), crits: num(m.crits, 0), hits: num(m.hits, 0), best: num(m.best, 0), misses: num(m.misses, 0) };
+      s.mineDay = { swings: Math.floor(num(m.swings, 0)), max: num(m.max, 24, 1), bonus: Math.floor(num(m.bonus, 0)), earned: num(m.earned, 0), broken: num(m.broken, 0), crits: num(m.crits, 0), hits: num(m.hits, 0), best: num(m.best, 0), misses: num(m.misses, 0) };
     }
     if (s.phase === 'mine' && !s.mineDay) s.phase = 'home';
     if (o.broke && typeof o.broke === 'object') s.broke = { kind: o.broke.kind === 'victoire' ? 'victoire' : 'faillite', paid: num(o.broke.paid, 0), gain: num(o.broke.gain, 0), day: num(o.broke.day, 1) };
@@ -57,9 +67,8 @@
 
   let S = freshState(), V = derive(S), D = null;
   const recalc = () => { V = derive(S); };
-  const startMoney = () => (S.charms.heritage ? 40 * 2.5 ** (S.charms.heritage - 1) : 0);
   const comboMult = () => 1 + 0.02 * Math.min(combo, V.comboCap);
-  const repBonus = () => Math.round(Math.min(0.6, 0.03 * S.rep) * 100);
+  const repBonus = () => Math.round(V.rep * 100);
   const loansLeft = () => Math.max(0, V.loans - S.loansUsed);
   const decFmt = (n) => n.toLocaleString('fr-FR', { maximumFractionDigits: 1 });
   const dmgFmt = (n) => (n < 100 ? decFmt(n) : fmt(n));
@@ -131,7 +140,7 @@
 
   // ================= Roches =================
   function pickType() {
-    const ws = rockWeights(S.depth).map(([id, w]) => [id, id === 'gourde' ? V.gourdeW : w]);
+    const ws = rockWeights(S.depth, V).map(([id, w]) => [id, id === 'gourde' && (!D || D.bonus <= 0) ? 0 : w]);
     const total = ws.reduce((a, x) => a + x[1], 0);
     let r = Math.random() * total;
     for (const [id, w] of ws) if ((r -= w) <= 0) return id;
@@ -149,6 +158,7 @@
     const r = {
       slot, type, t, seed, x: slot.x, y: slot.y, R: slot.R * t.size, hp, max: hp,
       pts: blobPoints(rng, 9 + ((rng() * 4) | 0), 0.24), cracks: [], age: 0, sq: 0, sqv: 0, hitT: 0, flash: 0, wob: rng() * TAU, weak: newWeak(),
+      hits: 0, golden: !t.stamina && Math.random() < V.legend,
     };
     if (t.magma) {
       r.lava = [];
@@ -224,10 +234,10 @@
   const ptr = { x: -200, y: -200, down: false, inside: false, type: 'mouse', lastT: 0 };
 
   function startDay(resume) {
-    if (!resume) S.mineDay = { swings: V.stamina, max: V.stamina, earned: 0, broken: 0, crits: 0, hits: 0, best: 0, misses: 0 };
+    if (!resume) S.mineDay = { swings: V.stamina, max: V.stamina, bonus: Math.floor(V.stamina * 0.5), earned: 0, broken: 0, crits: 0, hits: 0, best: 0, misses: 0 };
     D = S.mineDay;
     S.phase = 'mine';
-    combo = 0; ending = 0; pending = 0; cool = 0; queued = false; nug = null; nugT = rand(7, 11); focusIdx = -1;
+    combo = 0; ending = 0; pending = 0; cool = 0; queued = false; nug = null; nugT = rand(7, 11) / V.nugFreq; focusIdx = -1;
     parts.length = 0;
     showScreen('mine');
     buildWall();
@@ -251,7 +261,10 @@
       if (d <= r.R * 0.98 && d < bd) { best = r; bd = d; }
     }
     D.swings--;
-    if (best) hitRock(best, x, y); else missAt(x, y);
+    if (best) {
+      hitRock(best, x, y);
+      if (V.free && Math.random() < V.free) { D.swings++; text(x, y + 22 * UI, 'Coup gratuit', '#bfe6ff', 16); }
+    } else missAt(x, y);
     if (D.swings > 0 && D.swings <= 3) Sfx.lowTick();
     if (D.swings <= 0) { D.swings = 0; ending = 0.0001; queued = false; }
     updateHUD();
@@ -263,8 +276,18 @@
     combo++; D.hits++; S.stats.hits++;
     D.best = Math.max(D.best, combo); S.stats.best = Math.max(S.stats.best, combo);
     let dmg = V.dmg * (weak ? V.crit : 1);
+    if (r.hits === 0 && V.opener) dmg *= 1 + V.opener;
+    if (combo >= 15 && V.fury) dmg *= 1 + V.fury;
+    if (D.swings < 5 && V.last) dmg *= 1 + V.last;
+    r.hits++;
     const blunt = r.t.armor && !weak;
     if (blunt) dmg *= r.t.armor;
+    const master = !r.t.stamina && V.master && Math.random() < V.master;
+    if (master) {
+      dmg = Math.max(dmg, r.hp);
+      text(x, y - 48 * UI, 'Coup de maître !', '#ffe08a', 22, true);
+      if (fxOn()) shake = Math.max(shake, 8);
+    }
     r.hp -= dmg;
     if (!r.t.stamina && r.cracks.length < 7) r.cracks.push(makeCrack(clamp((x - r.x) / r.R, -0.6, 0.6), clamp((y - r.y) / r.R, -0.6, 0.6)));
     r.sqv += weak ? 7.5 : 4.5; r.hitT = 1; r.flash = 1;
@@ -295,18 +318,21 @@
     Sfx.crumble(r.R / 50);
     if (fxOn()) { shake = Math.max(shake, 4 + r.R * 0.06); freeze = Math.max(freeze, 0.03); }
     if (r.t.stamina) {
-      D.swings += V.gourdeGive;
+      const give = Math.max(0, Math.min(V.gourdeGive, D.bonus));
+      D.swings += give; D.bonus -= give;
       Sfx.gulp();
       drops(r.x, r.y, 8);
-      text(r.x, r.y - r.R, `+${V.gourdeGive} coups`, '#bfe6ff', 24, true);
+      text(r.x, r.y - r.R, give ? `+${give} coups` : 'Gourde vide', '#bfe6ff', 24, true);
       const box = $('#hSwingBox'); box.classList.remove('gain'); void box.offsetWidth; box.classList.add('gain');
       return;
     }
-    const value = r.t.val * depthVal(S.depth) * V.money * comboMult();
+    const value = r.t.val * depthVal(S.depth) * V.money * comboMult() * (r.golden ? 10 : 1);
     earn(value);
     const gem = r.t.crystal ? r.t.col : r.t.geode ? ['#b78af0', '#6b45a3', '#f2e6ff'] : null;
     spawnCoins(r.x, r.y - r.R * 0.2, value, gem);
-    text(r.x, r.y - r.R * 0.9, '+' + fmt(value), '#ffd36b', 26, true);
+    text(r.x, r.y - r.R * 0.9, (r.golden ? 'Or massif ! +' : '+') + fmt(value), '#ffd36b', r.golden ? 30 : 26, true);
+    if (r.golden) { Sfx.nugget(); sparks(r.x, r.y, 26, '255,220,110', 420); }
+    if (V.shock) shockwave(r);
     if (r.t.geode) { Sfx.sparkle(); sparks(r.x, r.y, 22, '210,170,255', 380); }
     if (r.t.gold) sparks(r.x, r.y, 12, '255,214,110', 300);
     if (r.t.explode) explode(r);
@@ -330,9 +356,22 @@
     }
   }
 
+  function shockwave(r) {
+    ring(r.x, r.y, r.R * 0.8, r.R * 2.6, '255,236,200', 4, 0.35);
+    const near = slots.map((s) => s.rock).filter((o) => o && o.age > 0.2 && Math.hypot(o.x - r.x, o.y - r.y) < r.R * 2.6 + o.R);
+    for (const o of near) {
+      const dmg = V.dmg * V.shock;
+      o.hp -= dmg; o.sqv += 4; o.flash = 0.7; o.hitT = 0.6;
+      text(o.x, o.y - o.R * 0.4, dmgFmt(dmg), '#ffe9c8', 16);
+      if (o.hp <= 1e-9) breakRock(o);
+    }
+  }
+
   function missAt(x, y) {
-    if (combo >= 5) text(x, y - 34 * UI, 'Combo perdu', '#f0b8a8', 18);
-    combo = 0; D.misses++; S.stats.misses++;
+    const before = combo;
+    combo = V.cruise ? Math.floor(combo / 2) : 0;
+    if (before >= 5) text(x, y - 34 * UI, V.cruise ? `Combo ${before} → ${combo}` : 'Combo perdu', '#f0b8a8', 18);
+    D.misses++; S.stats.misses++;
     Sfx.miss();
     dust(x, y, 5);
     const P = WALLS[S.depth];
@@ -352,14 +391,14 @@
     Sfx.spawn();
   }
   function catchNugget() {
-    const value = ROCKS.gres.val * 8 * depthVal(S.depth) * V.money * comboMult();
+    const value = ROCKS.gres.val * 8 * depthVal(S.depth) * V.money * comboMult() * V.nugVal;
     earn(value); S.stats.nuggets++;
     spawnCoins(nug.x, nug.y, value);
     Sfx.nugget();
     sparks(nug.x, nug.y, 20, '255,226,130', 380);
     ring(nug.x, nug.y, 10, 70 * UI, '255,236,170', 5);
     text(nug.x, nug.y - 26 * UI, `Pépite ! +${fmt(value)}`, '#ffe08a', 24, true);
-    nug = null; nugT = rand(10, 16);
+    nug = null; nugT = rand(10, 16) / V.nugFreq;
   }
 
   function finishDay() {
@@ -370,6 +409,8 @@
     S.mineDay = null; D = null;
     S.day++;
     S.phase = 'home';
+    const interest = V.interest ? S.money * V.interest : 0;
+    S.money += interest;
     const nb = deliverBills();
     saveLocal();
     Sfx.dayEnd();
@@ -384,6 +425,7 @@
         <li><span>Points faibles touchés</span><b>${fmt(sum.crits)} (${acc} %)</b></li>
         <li><span>Coups dans le vide</span><b>${fmt(sum.misses)}</b></li>
         <li><span>Meilleur combo</span><b>${fmt(sum.best)}</b></li>
+        ${interest >= 1 ? `<li><span>Intérêts du bas de laine</span><b>+${fmt(interest)}</b></li>` : ''}
       </ul>${nextTxt}`, [{ label: 'Rentrer au terrier', cls: 'primary', fn: () => showHome(nb) }]);
   }
 
@@ -419,6 +461,9 @@
       r.sq += r.sqv * dt;
       r.hitT = Math.max(0, r.hitT - dt * 5);
       r.flash = Math.max(0, r.flash - dt * 7);
+      if (r.golden && Math.random() < dt * 6) {
+        addP({ type: 'spark', x: r.x + rand(-r.R, r.R) * 0.7, y: r.y + rand(-r.R, r.R) * 0.6, vx: 0, vy: -30, g: 0, life: 0, max: 0.5, col: '255,226,140', len: 4 });
+      }
       if (r.t.explode && Math.random() < dt * 8 && fxOn()) {
         addP({ type: 'spark', x: r.x + r.R * 0.62, y: r.y - r.R * 0.98, vx: rand(-60, 60), vy: rand(-120, -30), g: 200, life: 0, max: 0.3, col: '255,200,90', len: 5 });
       }
@@ -426,7 +471,7 @@
     if (nug) {
       nug.t += dt; nug.x += nug.vx * dt; nug.y += nug.vy * dt; nug.vy += 30 * dt; nug.rot += dt * 4;
       if (Math.random() < dt * 30) addP({ type: 'spark', x: nug.x, y: nug.y, vx: -nug.vx * 0.2 + rand(-30, 30), vy: rand(-30, 30), g: 60, life: 0, max: 0.45, col: '255,220,120', len: 6 });
-      if (nug.x < -70 || nug.x > W + 70 || nug.t > 8) { nug = null; nugT = rand(9, 15); }
+      if (nug.x < -70 || nug.x > W + 70 || nug.t > 8) { nug = null; nugT = rand(9, 15) / V.nugFreq; }
     }
     updateParticles(dt);
     shake *= Math.exp(-dt * 11);
@@ -545,6 +590,12 @@
     const sq = clamp(r.sq, -0.28, 0.28);
     const jx = r.hitT > 0 ? Math.sin(time * 70) * r.hitT * 3 : 0;
     const R = r.R, base = R * 0.75;
+    if (r.golden) {
+      c.save(); c.globalCompositeOperation = 'lighter';
+      const g = c.createRadialGradient(r.x, r.y, R * 0.3, r.x, r.y, R * 1.7);
+      g.addColorStop(0, `rgba(255,210,90,${0.45 + Math.sin(time * 4 + r.wob) * 0.12})`); g.addColorStop(1, 'rgba(255,190,60,0)');
+      c.fillStyle = g; c.beginPath(); c.arc(r.x, r.y, R * 1.7, 0, TAU); c.fill(); c.restore();
+    }
     c.save(); c.globalAlpha = 0.3 * clamp(s, 0, 1); c.fillStyle = '#000';
     c.beginPath(); c.ellipse(r.x, r.y + base, R * 0.95 * s, R * 0.2 * s, 0, 0, TAU); c.fill(); c.restore();
     c.save();
@@ -576,6 +627,10 @@
       c.save(); c.globalCompositeOperation = 'lighter';
       c.fillStyle = `rgba(255,200,90,${0.8 * f})`;
       c.beginPath(); c.arc(R * 0.62, -R * 0.98, R * 0.1 * f + 2, 0, TAU); c.fill(); c.restore();
+    }
+    if (r.golden) {
+      c.save(); c.globalCompositeOperation = 'lighter'; c.globalAlpha = 0.45;
+      c.drawImage(im.cv, -im.ox, -im.oy, im.w, im.h); c.restore();
     }
     if (r.flash > 0) {
       c.save(); c.globalCompositeOperation = 'lighter'; c.globalAlpha = r.flash * 0.35;
@@ -694,10 +749,13 @@
     const got = [];
     while (S.nextBill <= FINAL_BILL && 1 + BILL_EVERY * S.nextBill <= S.day) {
       const k = S.nextBill++;
-      const b = { k, name: billName(k), amt: billAmount(k) * 6 ** S.wins, due: S.day + V.delay, paid: false, loan: false, aunt: false, paidDay: 0 };
+      const b = { k, name: billName(k), amt: billFor(k), due: S.day + V.delay, paid: false, loan: false, aunt: false, paidDay: 0 };
       S.bills.push(b); got.push(b);
     }
     return got;
+  }
+  function billFor(k) {
+    return roundNice(billAmount(k) * SEASON_MULT ** S.wins * V.billMult * (k === FINAL_BILL ? V.finalMult : 1));
   }
   function dueText(b) {
     const left = b.due - S.day;
@@ -737,7 +795,7 @@
     renderHome();
     setTimeout(tryDescend, 350);
   }
-  const loanAmount = (b) => { const a = b.amt * 1.5, p = 10 ** Math.max(0, Math.floor(Math.log10(a)) - 1); return Math.ceil(a / p) * p; };
+  const loanAmount = (b) => { const a = b.amt * V.loanRate, p = 10 ** Math.max(0, Math.floor(Math.log10(a)) - 1); return Math.ceil(a / p) * p; };
 
   function tryDescend() {
     if (modalOpen || S.phase !== 'home') return;
@@ -761,8 +819,8 @@
       <p>La facture <b>${late.name}</b> (${fmt(late.amt)} pièces) devait être payée aujourd'hui.</p>
       ${left > 0
         ? `<p>Tante Hermine peut la régler pour vous. Il faudra lui rendre <b>${fmt(amt)} pièces</b> avant le jour ${S.day + 3}. Prêts restants pour cette vie : ${left}.</p>`
-        : late.k === FINAL_BILL ? `<p>Même Tante Hermine ne peut pas avancer le prix d'un terrier. C'est la faillite : vous perdez l'atelier, mais vous gardez vos souvenirs.</p>`
-        : `<p>Tante Hermine ne répond plus au téléphone. C'est la faillite : vous perdez l'atelier, mais vous gardez vos souvenirs.</p>`}`, acts, { cancel: true });
+        : late.k === FINAL_BILL ? `<p>Même Tante Hermine ne peut pas avancer le prix d'un terrier. C'est la faillite : vous perdez l'atelier, mais gardez l'arbre de compétences.</p>`
+        : `<p>Tante Hermine ne répond plus au téléphone. C'est la faillite : vous perdez l'atelier, mais gardez l'arbre de compétences.</p>`}`, acts, { cancel: true });
   }
 
   function goBankrupt(kind) {
@@ -771,6 +829,7 @@
     S.broke = { kind, paid: S.paidLife, gain, day: S.day };
     S.souvenirs += gain;
     if (win) S.wins++; else S.stats.faillites++;
+    makeDraw();
     S.phase = 'brocante';
     saveLocal();
     if (win) Sfx.win(); else Sfx.fail();
@@ -778,8 +837,10 @@
   }
   function newLife() {
     Sfx.init();
-    S.life++; S.money = startMoney(); S.pick = 0; S.up = {}; S.depth = 0; S.rep = 0; S.day = 1;
-    S.bills = []; S.nextBill = 0; S.paidLife = 0; S.loansUsed = 0; S.mineDay = null; S.broke = null; S.lastEarned = 0;
+    S.life++; S.up = {}; S.rep = 0; S.day = 1;
+    S.bills = []; S.nextBill = 0; S.paidLife = 0; S.loansUsed = 0; S.mineDay = null; S.broke = null; S.lastEarned = 0; S.draw = null;
+    recalc();
+    S.money = V.startMoney; S.pick = Math.min(PICKS.length - 1, V.startPick); S.depth = Math.min(DEPTHS.length - 1, V.startDepth);
     recalc();
     const nb = deliverBills();
     S.phase = 'home';
@@ -832,6 +893,8 @@
   };
   const pickIcon = (i) => svg(`<path d="M23 7L8 28" stroke-width="5"/><path d="M23 7L8 28" stroke="#9a6a3e" stroke-width="2.6"/><path d="M6 11c6-7 16-8 22-1-7-3-14-2-22 1z" fill="${PICKS[i].head}"/>`);
 
+  const pickCost = (i) => Math.round(PICKS[i].cost * V.pickMult);
+  const depthCost = (d) => Math.round(DEPTH_COST[d] * V.depthMult);
   function rowHTML(o) {
     const cur = o.souv ? '<span class="souv-ico"></span>' : '<span class="coin-ico"></span>';
     const cost = o.state === 'max' ? (o.costTxt || 'Au maximum') : o.state === 'locked' ? o.costTxt : `${cur}${fmt(o.cost)}`;
@@ -868,7 +931,7 @@
     $('#tProgress').style.width = (paidN / (FINAL_BILL + 1)) * 100 + '%';
     if (S.nextBill <= FINAL_BILL) {
       const k = S.nextBill, day = 1 + BILL_EVERY * k;
-      $('#nextBill').textContent = `Prochaine facture le jour ${day} : ${billName(k)}, environ ${fmt(billAmount(k) * 6 ** S.wins)} pièces.`;
+      $('#nextBill').textContent = `Prochaine facture le jour ${day} : ${billName(k)}, environ ${fmt(billFor(k))} pièces.`;
     } else $('#nextBill').textContent = 'Plus aucune facture ne viendra : il ne reste qu’à racheter le terrier.';
     const paid = S.bills.filter((b) => b.paid).slice().reverse();
     $('#paidCount').textContent = paid.length;
@@ -913,16 +976,16 @@
     else {
       const nx = PICKS[np];
       const desc = `Dégâts de base : ${decFmt(cur.dmg)} → ${decFmt(nx.dmg)}.`;
-      if (np > V.maxPick) sp.push(rowHTML({ key: 'pick', icon: pickIcon(np), name: nx.name, small: 'à forger', desc: desc + ' Il faut d’abord trouver les plans du forgeron à la brocante.', state: 'locked', costTxt: 'Plans requis' }));
-      else sp.push(rowHTML({ key: 'pick', icon: pickIcon(np), name: nx.name, small: 'à forger', desc, cost: nx.cost, state: S.money >= nx.cost ? 'ok' : 'no' }));
+      const cost = pickCost(np);
+      sp.push(rowHTML({ key: 'pick', icon: pickIcon(np), name: nx.name, small: 'à forger', desc, cost, state: S.money >= cost ? 'ok' : 'no' }));
     }
     const nd = S.depth + 1;
     if (nd >= DEPTHS.length) sp.push(rowHTML({ key: 'depth', icon: ICON.depth, name: DEPTHS[S.depth], desc: 'Vous êtes au plus profond de la mine.', state: 'max' }));
     else {
       const news = Object.values(ROCKS).filter((r) => r.depth === nd).map((r) => r.name.toLowerCase()).join(', ');
       const desc = `Roches plus dures, mais ${decFmt(depthVal(nd) / depthVal(S.depth))} fois plus riches. Nouveau : ${news}.`;
-      if (nd > V.maxDepth) sp.push(rowHTML({ key: 'depth', icon: ICON.depth, name: `Creuser vers : ${DEPTHS[nd]}`, desc: desc + ' Il faut la carte de la mine (brocante).', state: 'locked', costTxt: 'Carte requise' }));
-      else sp.push(rowHTML({ key: 'depth', icon: ICON.depth, name: `Creuser vers : ${DEPTHS[nd]}`, desc, cost: DEPTH_COST[nd], state: S.money >= DEPTH_COST[nd] ? 'ok' : 'no' }));
+      const cost = depthCost(nd);
+      sp.push(rowHTML({ key: 'depth', icon: ICON.depth, name: `Creuser vers : ${DEPTHS[nd]}`, desc, cost, state: S.money >= cost ? 'ok' : 'no' }));
     }
     $('#shopSpecial').innerHTML = sp.join('');
     $('#shopList').innerHTML = UPGRADES.map((u) => {
@@ -945,12 +1008,12 @@
     let cost, apply;
     if (key === 'pick') {
       const np = S.pick + 1;
-      if (np >= PICKS.length || np > V.maxPick) return denyRow(el);
-      cost = PICKS[np].cost; apply = () => { S.pick = np; };
+      if (np >= PICKS.length) return denyRow(el);
+      cost = pickCost(np); apply = () => { S.pick = np; };
     } else if (key === 'depth') {
       const nd = S.depth + 1;
-      if (nd >= DEPTHS.length || nd > V.maxDepth) return denyRow(el);
-      cost = DEPTH_COST[nd]; apply = () => { S.depth = nd; };
+      if (nd >= DEPTHS.length) return denyRow(el);
+      cost = depthCost(nd); apply = () => { S.depth = nd; };
     } else if (key.startsWith('up:')) {
       const u = UPGRADES.find((x) => x.id === key.slice(3));
       const l = S.up[u.id] || 0;
@@ -964,42 +1027,167 @@
     saveLocal();
   }
 
+  const SICON = {
+    f1: ICON.gants, f2: ICON.precis, f3: ICON.affutage,
+    f4: svg('<circle cx="16" cy="16" r="4" fill="#c8643c"/><path d="M10 9a9 9 0 0 0 0 14M22 9a9 9 0 0 1 0 14M5 5a15 15 0 0 0 0 22M27 5a15 15 0 0 1 0 22"/>'),
+    f5: svg('<path d="M16 29c-6 0-9-4-9-9 0-6 5-8 5-14 3 2 5 5 5 8 1-2 2-3 2-5 4 3 6 7 6 11 0 5-3 9-9 9z" fill="#e8763a"/><path d="M16 29c-3 0-4-2-4-4 0-3 3-4 3-7 2 2 5 4 5 7 0 2-1 4-4 4z" fill="#f2c14e"/>'),
+    f6: svg('<path d="M16 3l3 9 9 1-7 6 3 10-8-6-8 6 3-10-7-6 9-1z" fill="#f2c14e"/>'),
+    s1: ICON.fer,
+    s2: svg('<path d="M4 12h15a4 4 0 1 0-4-4M4 18h20a4 4 0 1 1-4 4M4 24h9"/>'),
+    s3: ICON.thermos, s4: ICON.poignet,
+    s5: svg('<path d="M10 4c0 7 12 7 12 12s-12 5-12 12h12c0-7-12-7-12-12s12-5 12-12z" fill="#e8d4ae"/><path d="M8 4h16M8 28h16"/><path d="M12 27h8l-4-4z" fill="#d9a52c"/>'),
+    s6: ICON.rythme,
+    o1: ICON.piece,
+    o2: svg('<path d="M8 13l6-6 10 3 3 8-5 7-10 1-5-7z" fill="#f2c14e"/><path d="M12 13l4-3 5 2" stroke="#fff3c2"/>'),
+    o3: svg('<circle cx="13" cy="13" r="8" fill="#cfe6f5"/><path d="M19 19l8 8" stroke-width="4"/><circle cx="13" cy="13" r="3" fill="#f2c14e"/>'),
+    o4: svg('<path d="M10 4h10v12l6 5a4 4 0 0 1-3 7h-6l-7-6z" fill="#c8643c"/><path d="M10 9h10" stroke="#f3e6cc" stroke-width="3"/>'),
+    o5: ICON.heritage,
+    o6: svg('<path d="M3 26l3-8h10l3 8z" fill="#f2c14e"/><path d="M13 17l3-8h10l3 8z" fill="#f2c14e"/><path d="M8 22h6M18 13h6" stroke="#fff3c2"/>'),
+    t1: ICON.carnet, t2: ICON.hermine,
+    t3: svg('<path d="M10 3l6 8 6-8" fill="#557a3f"/><circle cx="16" cy="19" r="8" fill="#f2c14e"/><path d="M12.5 19l2.5 2.5 4.5-4.5"/>'),
+    t5: svg('<path d="M7 26L25 6"/><circle cx="9" cy="9" r="4" fill="#cfe6f5"/><circle cx="23" cy="23" r="4" fill="#cfe6f5"/>'),
+    t4: svg('<circle cx="9" cy="24" r="4" fill="#e8d4ae"/><circle cx="23" cy="24" r="4" fill="#e8d4ae"/><path d="M11 21L24 4M21 21L8 4"/>'),
+    t6: svg('<circle cx="10" cy="16" r="6.5" fill="#f2c14e"/><circle cx="10" cy="16" r="2" fill="#2a1a12"/><path d="M16.5 16H29M24 16v5M28 16v4"/>'),
+    e1: ICON.lampe, e2: ICON.forge, e3: ICON.carte, e5: pickIcon(2),
+    e4: svg('<circle cx="16" cy="16" r="12" fill="#e8d4ae"/><path d="M16 6l3.5 10L16 26l-3.5-10z" fill="#c8643c"/><circle cx="16" cy="16" r="1.6" fill="#2a1a12"/>'),
+    e6: ICON.galerie,
+  };
+  const skillLv = (id) => S.skills[id] || 0;
+  const skillOpen = (k) => k.req.every((q) => skillLv(q) >= 1);
+  const branchOf = (k) => BRANCHES.find((b) => b.id === k.br);
+  let selNode = null;
+
+  function makeDraw() {
+    const av = SKILLS.filter((k) => skillLv(k.id) < k.max && skillOpen(k));
+    for (let i = av.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [av[i], av[j]] = [av[j], av[i]]; }
+    S.draw = { ids: av.slice(0, 3).map((k) => k.id), chosen: null, spent: 0 };
+    selNode = S.draw.ids[0] || null;
+  }
+
   function showBrocante() {
     S.phase = 'brocante';
     D = null; slots = [];
+    if (!S.draw) makeDraw();
     showScreen('brocante');
     const b = S.broke, win = b.kind === 'victoire';
     $('#brocante').classList.toggle('win', win);
     $('#bStamp').textContent = win ? 'Payé !' : 'Faillite';
     $('#bTitle').textContent = win ? `Le terrier est à vous, au jour ${b.day}` : `Faillite au jour ${b.day}`;
+    const pts = `<b>${plural(b.gain, 'point', 'points')} de souvenir</b>`;
     $('#bText').innerHTML = win
-      ? `Toutes les factures sont réglées : ${fmt(b.paid)} pièces au total. Odile rapporte <b>${plural(b.gain, 'souvenir', 'souvenirs')}</b>. Dans la vie suivante, un terrier plus grand vous attend, avec des factures six fois plus chères.`
-      : `Les huissiers ont tout emporté, sauf les souvenirs. Vos ${fmt(b.paid)} pièces de factures payées rapportent <b>${plural(b.gain, 'souvenir', 'souvenirs')}</b>. Échangez-les contre des porte-bonheur, puis recommencez.`;
-    $('#nlSub').textContent = win ? `Saison ${S.wins + 1} : factures ×${fmt(6 ** S.wins)}` : 'Un nouveau terrier, de nouvelles factures';
-    renderCharms();
+      ? `Toutes les factures sont réglées : ${fmt(b.paid)} pièces au total, qui rapportent ${pts}. Dans la vie suivante, un terrier plus grand vous attend, avec des factures six fois plus chères.`
+      : `Les huissiers ont tout emporté, sauf les souvenirs. Vos ${fmt(b.paid)} pièces de factures payées rapportent ${pts}. Trois capacités ont été tirées au sort : choisissez-en une et améliorez-la.`;
+    $('#nlSub').textContent = win ? `Saison ${S.wins + 1} : factures ×${fmt(SEASON_MULT ** S.wins)}` : 'Un nouveau terrier, de nouvelles factures';
+    selNode = (S.draw && (S.draw.chosen || S.draw.ids[0])) || null;
+    renderBrocante();
     $('#brocante').scrollTop = 0;
-    setTimeout(() => focusEl($('#btnNewLife')), 60);
+    setTimeout(() => focusEl($('#drawList .btn') || $('#btnNewLife')), 60);
   }
-  function renderCharms() {
+  function renderBrocante() {
     recalc();
     $('#bSouv').textContent = fmt(S.souvenirs);
-    $('#charmList').innerHTML = CHARMS.map((c) => {
-      const l = S.charms[c.id] || 0;
-      if (l >= c.max) return rowHTML({ key: 'charm:' + c.id, icon: ICON[c.id], name: c.name, small: `niveau ${l}`, desc: 'Au maximum.', state: 'max', souv: true });
-      const cost = Math.round(c.base * c.g ** l);
-      return rowHTML({ key: 'charm:' + c.id, icon: ICON[c.id], name: c.name, small: l ? `niveau ${l}` : '', desc: c.desc(l), cost, state: S.souvenirs >= cost ? 'ok' : 'no', souv: true });
+    renderDraw();
+    renderTree();
+  }
+  function renderDraw() {
+    const d = S.draw, box = $('#drawList');
+    if (!d || !d.ids.length) {
+      box.innerHTML = '<p class="empty">Tout l’arbre est au maximum : il n’y a plus rien à tirer.</p>';
+      $('#drawHint').textContent = '';
+      return;
+    }
+    const free = drawFree();
+    $('#drawHint').textContent = !d.chosen ? 'Choisissez une capacité à améliorer'
+      : chosenMaxed() ? 'Elle est au maximum : vous pouvez en choisir une autre'
+      : d.spent ? 'Améliorez-la autant que vos points le permettent' : 'Vous pouvez changer d’avis tant que rien n’est dépensé';
+    box.innerHTML = d.ids.map((id) => {
+      const k = SKILL[id], l = skillLv(id), br = branchOf(k);
+      const chosen = d.chosen === id, off = !!d.chosen && !chosen;
+      let act;
+      if (chosen) {
+        if (l >= k.max) act = '<span class="dstate">Niveau maximum</span>';
+        else {
+          const c = skillCost(k, l), ok = S.souvenirs >= c;
+          act = `<button class="btn pay" data-up="${id}" ${ok ? '' : 'disabled'}>${ok ? `Améliorer · ${fmt(c)} pts` : `Il manque ${fmt(c - S.souvenirs)} pts`}</button>`;
+        }
+      } else if (l >= k.max) act = '<span class="dstate">Niveau maximum</span>';
+      else if (off && !free) act = '<span class="dstate">Non retenue</span>';
+      else act = `<button class="btn primary" data-choose="${id}">${off ? 'Choisir plutôt' : 'Choisir'}</button>`;
+      const fx = `<span class="dfx">${l ? `<span>Actuellement : <b>${k.fx(l)}</b></span>` : ''}${l < k.max ? `<span>Niveau ${l + 1} : <b>${k.fx(l + 1)}</b> · ${plural(skillCost(k, l), 'point', 'points')}</span>` : ''}</span>`;
+      return `<div class="dcard${chosen ? ' chosen' : ''}${off ? ' off' : ''}" style="--bc:${br.col}">
+        <span class="dbr">${br.name}</span>
+        <span class="dic">${SICON[id]}</span>
+        <b class="dnm">${k.name}</b>
+        <span class="dlv">Niveau ${l} / ${k.max}</span>
+        <p class="dds">${k.about}</p>
+        ${fx}
+        ${act}
+      </div>`;
     }).join('');
   }
-  function buyCharm(key, el) {
-    const c = CHARMS.find((x) => x.id === key.slice(6));
-    if (!c) return;
-    const l = S.charms[c.id] || 0;
-    if (l >= c.max) return;
-    const cost = Math.round(c.base * c.g ** l);
-    if (S.souvenirs < cost) return denyRow(el);
-    S.souvenirs -= cost; S.charms[c.id] = l + 1;
-    Sfx.buy();
-    renderCharms(); flashRow(key);
+  const ROW_H = 104;
+  function renderTree() {
+    const d = S.draw || { ids: [], chosen: null };
+    $('#tree').innerHTML = BRANCHES.map((br) => {
+      const ks = SKILLS.filter((k) => k.br === br.id);
+      const rows = Math.max(...ks.map((k) => k.row)) + 1;
+      const pos = (k) => ({ x: 25 + k.col * 50, y: k.row * ROW_H + 30 });
+      const lines = ks.flatMap((k) => k.req.map((q) => {
+        const a = pos(SKILL[q]), b = pos(k);
+        return `<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}"${skillLv(q) >= 1 ? ' class="on"' : ''}/>`;
+      })).join('');
+      const nodes = ks.map((k) => {
+        const l = skillLv(k.id), p = pos(k);
+        const st = l >= k.max ? 'max' : l > 0 ? 'owned' : skillOpen(k) ? 'open' : 'locked';
+        const cls = `node ${st}${d.ids.includes(k.id) ? ' drawn' : ''}${d.chosen === k.id ? ' chosen' : ''}${selNode === k.id ? ' sel' : ''}`;
+        return `<button class="${cls}" data-node="${k.id}" style="left:${p.x}%;top:${p.y}px" aria-label="${k.name}, niveau ${l} sur ${k.max}">
+          <span class="nic">${SICON[k.id]}</span><span class="nlv">${l}/${k.max}</span><span class="nnm">${k.name}</span></button>`;
+      }).join('');
+      return `<div class="branch" style="--bc:${br.col}"><h3>${br.name}</h3>
+        <div class="btree" style="height:${rows * ROW_H}px"><svg class="blines" viewBox="0 0 100 ${rows * ROW_H}" preserveAspectRatio="none" aria-hidden="true">${lines}</svg>${nodes}</div></div>`;
+    }).join('');
+    showNodeInfo();
+  }
+  function showNodeInfo() {
+    const el = $('#treeInfo');
+    const k = SKILL[selNode];
+    if (!k) { el.textContent = 'Touchez une compétence de l’arbre pour la voir en détail.'; return; }
+    const l = skillLv(k.id), d = S.draw || { ids: [] };
+    const req = k.req.length ? ` Débloquée par : ${k.req.map((q) => SKILL[q].name).join(' et ')}.` : '';
+    const st = d.ids.includes(k.id) ? (d.chosen === k.id ? 'Choisie dans ce tirage.' : 'Tirée au sort cette fois-ci.') : 'Pas dans ce tirage.';
+    const now = l ? ` Actuellement : ${k.fx(l)}.` : '';
+    const cost = l < k.max ? ` Niveau ${l + 1} : ${k.fx(l + 1)}, pour ${plural(skillCost(k, l), 'point', 'points')}.` : ' Niveau maximum.';
+    el.innerHTML = `<b>${k.name}</b> <span class="muted">${branchOf(k).name} · niveau ${l} / ${k.max}</span><br>${k.about}${now}${cost}${req} <em>${st}</em>`;
+  }
+  const chosenMaxed = () => !!(S.draw && S.draw.chosen && skillLv(S.draw.chosen) >= SKILL[S.draw.chosen].max);
+  // On peut changer de carte tant que rien n'est dépensé, ou quand la capacité choisie est au maximum.
+  const drawFree = () => !!S.draw && (!S.draw.spent || chosenMaxed());
+  function chooseSkill(id) {
+    const d = S.draw;
+    if (!d || !d.ids.includes(id) || skillLv(id) >= SKILL[id].max) return;
+    if (d.chosen && d.chosen !== id && !drawFree()) { Sfx.deny(); return; }
+    d.chosen = id; selNode = id;
+    Sfx.paper();
+    renderBrocante(); saveLocal();
+    setTimeout(() => focusEl($(`[data-up="${id}"]`)), 30);
+  }
+  function upgradeSkill(id) {
+    const d = S.draw;
+    if (!d || d.chosen !== id) return;
+    const k = SKILL[id], l = skillLv(id);
+    if (l >= k.max) return;
+    const c = skillCost(k, l);
+    if (S.souvenirs < c) { Sfx.deny(); return; }
+    S.souvenirs -= c; S.skills[id] = l + 1; d.spent += c;
+    Sfx.buy(); Sfx.sparkle();
+    renderBrocante();
+    const n = document.querySelector(`[data-node="${id}"]`);
+    if (n) n.classList.add('pop');
+    setTimeout(() => focusEl($(`[data-up="${id}"]`)), 30);
+    if (l === 0) {
+      const opened = SKILLS.filter((x) => x.req.includes(id) && skillOpen(x));
+      if (opened.length) toast('Nouvelle branche débloquée', opened.map((x) => x.name).join(', '), 'good');
+    }
     saveLocal();
   }
 
@@ -1039,12 +1227,12 @@
   const HOWTO = `
     <p>Odile la taupe vient d'acheter un terrier… à crédit. Chaque jour, elle descend à la mine avec un nombre limité de coups de pioche.</p>
     <ul class="howto">
-      <li>Cliquez sur une roche pour la frapper. Maintenez le clic pour frapper en continu.</li>
+      <li>Cliquez sur une roche pour la frapper. Maintenez le clic pour frapper en continu. Une journée dure une vingtaine de coups : chacun compte.</li>
       <li>Visez l'étoile qui scintille : c'est le point faible, il fait triple dégâts.</li>
       <li>Un coup dans le vide coûte un coup de pioche et casse le combo.</li>
-      <li>Les gourdes rendent des coups, les pierres-pétards explosent, les pépites filantes se cueillent gratuitement.</li>
+      <li>Les gourdes rendent quelques coups (pas plus de la moitié de la journée), les pierres-pétards explosent, les pépites filantes se cueillent gratuitement.</li>
       <li>Au terrier, payez les factures avant l'échéance (en avance, c'est mieux) et améliorez votre matériel.</li>
-      <li>Une facture impayée, c'est la faillite. Vos souvenirs achètent alors des porte-bonheur pour la vie suivante.</li>
+      <li>Une facture impayée, c'est la faillite. Les factures payées rapportent des points de souvenir : trois compétences de l'arbre sont tirées au sort, vous en choisissez une et l'améliorez pour toujours.</li>
     </ul>`;
   function showIntro() {
     openModal('Mine de rien', HOWTO, [{ label: 'Prendre la pioche', cls: 'primary', fn: () => { S.intro = true; Sfx.init(); saveLocal(); } }]);
@@ -1072,14 +1260,14 @@
     $('#oFx').addEventListener('change', (e) => { S.opts.fx = e.target.checked; saveLocal(); });
   }
   function confirmReset() {
-    openModal('Effacer la partie ?', '<p>Tout sera perdu : argent, factures, porte-bonheur et statistiques. Impossible de revenir en arrière.</p>', [
+    openModal('Effacer la partie ?', '<p>Tout sera perdu : argent, factures, arbre de compétences et statistiques. Impossible de revenir en arrière.</p>', [
       { label: 'Annuler' },
       { label: 'Tout effacer', cls: 'danger', fn: () => { const o = S.opts; S = freshState(); S.opts = o; S.intro = true; recalc(); const nb = deliverBills(); saveLocal(); showHome(nb); } },
     ], { cancel: true });
   }
   function confirmBankrupt() {
     const gain = Math.floor(souvenirsFor(S.paidLife));
-    openModal('Faire faillite ?', `<p>Vous perdez votre argent, votre pioche et tout l'atelier. Les ${fmt(S.paidLife)} pièces de factures déjà payées rapportent <b>${plural(gain, 'souvenir', 'souvenirs')}</b> à dépenser à la brocante.</p>`, [
+    openModal('Faire faillite ?', `<p>Vous perdez votre argent, votre pioche et tout l'atelier. Les ${fmt(S.paidLife)} pièces de factures déjà payées rapportent <b>${plural(gain, 'point', 'points')} de souvenir</b> pour l'arbre de compétences.</p>`, [
       { label: 'Annuler' },
       { label: 'Faire faillite', cls: 'danger', fn: () => goBankrupt('faillite') },
     ], { cancel: true });
@@ -1141,7 +1329,20 @@
     if (b) { Sfx.init(); payBill(+b.dataset.pay); }
   });
   for (const id of ['#shopSpecial', '#shopList']) $(id).addEventListener('click', (e) => { const r = e.target.closest('[data-buy]'); if (r) { Sfx.init(); buy(r.dataset.buy, r); } });
-  $('#charmList').addEventListener('click', (e) => { const r = e.target.closest('[data-buy]'); if (r) { Sfx.init(); buyCharm(r.dataset.buy, r); } });
+  $('#drawList').addEventListener('click', (e) => {
+    Sfx.init();
+    const c = e.target.closest('[data-choose]'); if (c) { chooseSkill(c.dataset.choose); return; }
+    const u = e.target.closest('[data-up]'); if (u) upgradeSkill(u.dataset.up);
+  });
+  $('#tree').addEventListener('click', (e) => {
+    const n = e.target.closest('[data-node]');
+    if (!n) return;
+    Sfx.init();
+    selNode = n.dataset.node;
+    const d = S.draw;
+    if (d && d.ids.includes(selNode) && d.chosen !== selNode && drawFree() && skillLv(selNode) < SKILL[selNode].max) chooseSkill(selNode);
+    else { renderTree(); }
+  });
 
   addEventListener('resize', () => { clearTimeout(resize.t); resize.t = setTimeout(resize, 80); });
   addEventListener('pagehide', saveLocal);
