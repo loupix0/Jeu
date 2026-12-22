@@ -71,6 +71,7 @@ const BRANCHES = [
   { id: 'fortune', name: 'Fortune', col: '#d9a52c' },
   { id: 'terrier', name: 'Terrier', col: '#557a3f' },
   { id: 'explo', name: 'Exploration', col: '#7c5ca8' },
+  { id: 'pouvoir', name: 'Pouvoirs', col: '#2e8f86' },
 ];
 const pc = (x) => `${String(Math.round(x * 10) / 10).replace('.', ',')}${NBSP}%`;
 // about : ce que fait la compétence. fx(l) : son effet au niveau l (l ≥ 1).
@@ -110,6 +111,13 @@ const SKILLS = [
   { id: 'e5', br: 'explo', col: 0, row: 2, req: ['e2'], name: 'Pioche de famille', max: 2, base: 14, g: 2.5, about: 'Chaque vie commence avec une meilleure pioche.', fx: (l) => `départ avec la ${PICKS[l].name.toLowerCase()}` },
   { id: 'e4', br: 'explo', col: 1, row: 2, req: ['e3'], name: 'Vieille boussole', max: 2, base: 14, g: 2.5, about: 'Chaque vie commence plus profond.', fx: (l) => `départ : ${DEPTHS[l].toLowerCase()}` },
   { id: 'e6', br: 'explo', col: 0.5, row: 3, req: ['e4', 'e5'], name: 'Galerie secrète', max: 2, base: 30, g: 2.4, about: 'Plus de roches à l’écran.', fx: (l) => `+${l} roche${l > 1 ? 's' : ''} à l’écran` },
+  // Pouvoirs (la dynamite est disponible dès le départ ; l'éclair, le séisme et la frénésie se débloquent ici)
+  { id: 'p1', br: 'pouvoir', col: 0.5, row: 0, req: [], name: 'Artificier', max: 3, base: 4, g: 2.2, about: 'Plus de dynamite chaque journée, et des explosions plus grosses.', fx: (l) => `${1 + l} dynamites par jour, dégâts ×${8 + 4 * l}` },
+  { id: 'p2', br: 'pouvoir', col: 0, row: 1, req: ['p1'], name: 'Pioche explosive', max: 5, base: 6, g: 1.9, about: 'Un coup peut déclencher une petite explosion qui abîme les roches autour.', fx: (l) => `${pc(l * 4)} de coups explosifs` },
+  { id: 'p3', br: 'pouvoir', col: 1, row: 1, req: ['p1'], name: 'Bâton de foudre', max: 3, base: 6, g: 2.2, about: 'Pouvoir à activer : un éclair frappe une roche puis rebondit sur les autres.', fx: (l) => `${l} éclair${l > 1 ? 's' : ''} par jour, ${2 + l} rebonds` },
+  { id: 'p4', br: 'pouvoir', col: 0, row: 2, req: ['p2'], name: 'Séisme', max: 3, base: 10, g: 2.2, about: 'Pouvoir à activer : la mine tremble et toutes les roches sont touchées.', fx: (l) => `${l} séisme${l > 1 ? 's' : ''} par jour, dégâts ×${3 + l}` },
+  { id: 'p5', br: 'pouvoir', col: 1, row: 2, req: ['p3'], name: 'Pioche foudroyante', max: 5, base: 10, g: 1.9, about: 'Un coup peut lancer un arc électrique vers les deux roches les plus proches.', fx: (l) => `${pc(l * 5)} de coups foudroyants` },
+  { id: 'p6', br: 'pouvoir', col: 0.5, row: 3, req: ['p4', 'p5'], name: 'Frénésie', max: 3, base: 25, g: 2.2, about: 'Pouvoir à activer : pendant quelques secondes, la pioche frappe plus vite et les coups ne coûtent rien.', fx: (l) => `1 frénésie par jour, ${3 + l} secondes` },
 ];
 const SKILL = Object.fromEntries(SKILLS.map((s) => [s.id, s]));
 const skillCost = (s, l) => Math.round(s.base * s.g ** l);
@@ -183,5 +191,17 @@ function derive(S) {
     startPick: K('e5'),
     startDepth: K('e4'),
     startMoney: K('o5') ? 40 * 2.5 ** (K('o5') - 1) : 0,
+    // pouvoirs : charges par journée et effets
+    dynN: 1 + K('p1'),
+    dynDmg: 8 + 4 * K('p1'),
+    dynR: 1 + 0.15 * K('p1'),
+    boomProc: 0.04 * K('p2'),
+    zapN: K('p3'),
+    zapChain: 2 + K('p3'),
+    quakeN: K('p4'),
+    quakeDmg: 3 + K('p4'),
+    zapProc: 0.05 * K('p5'),
+    rageN: K('p6') ? 1 : 0,
+    rageDur: 3 + K('p6'),
   };
 }

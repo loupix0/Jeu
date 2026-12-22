@@ -113,6 +113,44 @@ const Sfx = (() => {
       tone(80, t, 0.55, { f2: 28, vol: 0.55 });
       tone(160, t, 0.12, { type: 'square', vol: 0.08, f2: 60 });
     },
+    // pouvoir prêt à être lancé
+    arm() {
+      if (!ready()) return; const t = now();
+      tone(520, t, 0.08, { type: 'triangle', vol: 0.08 });
+      tone(780, t + 0.06, 0.12, { type: 'triangle', vol: 0.08 });
+    },
+    // dynamite lancée : mèche qui siffle
+    fuse() {
+      if (!ready()) return; const t = now();
+      noise(t, 0.5, { type: 'highpass', freq: 3200, vol: 0.14 });
+      tone(240, t, 0.4, { type: 'triangle', f2: 520, vol: 0.05 });
+    },
+    // petite explosion (pioche explosive)
+    pop() {
+      if (!ready()) return; const t = now();
+      noise(t, 0.32, { freq: 1500, f2: 160, vol: 0.42 });
+      tone(130, t, 0.2, { f2: 50, vol: 0.34 });
+    },
+    // éclair : crépitement puis tonnerre
+    zap(s = 1) {
+      if (!ready()) return; const t = now();
+      noise(t, 0.08 + 0.2 * s, { type: 'bandpass', freq: 4800, q: 0.6, vol: 0.36 * s });
+      tone(1900, t, 0.16, { type: 'sawtooth', f2: 170, vol: 0.07 * s });
+      noise(t + 0.03, 0.2 + 0.5 * s, { freq: 700, f2: 70, vol: 0.32 * s, rate: 0.5 });
+    },
+    // séisme : grondement grave
+    quake() {
+      if (!ready()) return; const t = now();
+      noise(t, 1.3, { freq: 320, f2: 60, vol: 0.75, rate: 0.4 });
+      tone(46, t, 1.2, { f2: 30, vol: 0.5 });
+      tone(72, t + 0.1, 0.8, { type: 'square', vol: 0.04, f2: 40 });
+    },
+    // frénésie : accord qui monte
+    rage() {
+      if (!ready()) return; const t = now();
+      [0, 3, 7, 12].forEach((n, i) => tone(220 * semi(n), t + i * 0.06, 0.5, { type: 'sawtooth', vol: 0.05 }));
+      noise(t, 0.6, { type: 'bandpass', freq: 800, f2: 3000, vol: 0.15 });
+    },
     sparkle() {
       if (!ready()) return; const t = now();
       [0, 4, 7, 12, 16].forEach((n, i) => tone(1046 * semi(n), t + i * 0.045, 0.22, { vol: 0.07 }));

@@ -17,7 +17,7 @@
       bills: [], nextBill: 0, paidLife: 0, loansUsed: 0, lastEarned: 0,
       skills: {}, souvenirs: 0, draw: null,
       mineDay: null, broke: null, intro: false,
-      stats: { days: 0, rocks: 0, coins: 0, best: 0, crits: 0, hits: 0, misses: 0, faillites: 0, nuggets: 0, paid: 0 },
+      stats: { days: 0, rocks: 0, coins: 0, best: 0, crits: 0, hits: 0, misses: 0, faillites: 0, nuggets: 0, paid: 0, powers: 0 },
       opts: { sound: true, fx: !reduceMotion },
     };
   }
@@ -58,6 +58,10 @@
     const m = o.mineDay;
     if (m && typeof m.swings === 'number') {
       s.mineDay = { swings: Math.floor(num(m.swings, 0)), max: num(m.max, 24, 1), bonus: Math.floor(num(m.bonus, 0)), earned: num(m.earned, 0), broken: num(m.broken, 0), crits: num(m.crits, 0), hits: num(m.hits, 0), best: num(m.best, 0), misses: num(m.misses, 0) };
+      if (m.act && typeof m.act === 'object') {
+        s.mineDay.act = {};
+        for (const k of ['dyn', 'zap', 'quake', 'rage']) s.mineDay.act[k] = clamp(Math.floor(num(m.act[k], 0)), 0, 9);
+      }
     }
     if (s.phase === 'mine' && !s.mineDay) s.phase = 'home';
     if (o.broke && typeof o.broke === 'object') s.broke = { kind: o.broke.kind === 'victoire' ? 'victoire' : 'faillite', paid: num(o.broke.paid, 0), gain: num(o.broke.gain, 0), day: num(o.broke.day, 1) };
@@ -90,7 +94,7 @@
     cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
     UI = clamp(Math.min(W, H) / 720, 0.62, 1.15);
     const hud = $('.hud').getBoundingClientRect();
-    const floor = H - Math.max(56, H * 0.12);
+    const floor = H - Math.max(86, H * 0.13);
     layout = { top: Math.min(hud.bottom - r.top + 8, H * 0.4), floor, beam: clamp(W * 0.035, 16, 38) };
     const ci = $('#hMoneyBox .coin-ico').getBoundingClientRect();
     coinTarget = { x: ci.left - r.left + ci.width / 2, y: ci.top - r.top + ci.height / 2 };
@@ -229,13 +233,18 @@
   // ================= Journée à la mine =================
   let time = 0, last = 0, shake = 0, freeze = 0, flash = 0;
   let cool = 0, queued = false, ending = 0, pending = 0, combo = 0;
-  let nug = null, nugT = 9, focusIdx = -1, lastSpawnSnd = 0, bumpT = 0;
+  let nug = null, nugT = 9, focusIdx = -1, lastSpawnSnd = 0, bumpT = 0, flashCol = '255,190,110';
+  let armed = null, rageT = 0, quakeT = 0, lastCall = false;
+  const timers = [];
+  const after = (t, fn) => timers.push({ t, fn });
   const pick = { swing: 1 };
   const ptr = { x: -200, y: -200, down: false, inside: false, type: 'mouse', lastT: 0 };
 
   function startDay(resume) {
     if (!resume) S.mineDay = { swings: V.stamina, max: V.stamina, bonus: Math.floor(V.stamina * 0.5), earned: 0, broken: 0, crits: 0, hits: 0, best: 0, misses: 0 };
     D = S.mineDay;
+    if (!D.act) D.act = { dyn: V.dynN, zap: V.zapN, quake: V.quakeN, rage: V.rageN };
+    armed = null; rageT = 0; quakeT = 0; lastCall = false; timers.length = 0;
     S.phase = 'mine';
     combo = 0; ending = 0; pending = 0; cool = 0; queued = false; nug = null; nugT = rand(7, 11) / V.nugFreq; focusIdx = -1;
     parts.length = 0;
@@ -244,10 +253,9 @@
     layoutSlots(false);
     $('#hDay').textContent = `Jour ${S.day}`;
     $('#hDepth').textContent = DEPTHS[S.depth];
-    updateHUD(); comboUI();
+    updateHUD(); comboUI(); renderPowers();
     saveLocal();
     focusEl(cv);
-    if (D.swings <= 0) ending = 0.5;
   }
 
   function swingAt(x, y) {
@@ -260,13 +268,14 @@
       const d = Math.hypot(x - r.x, y - r.y);
       if (d <= r.R * 0.98 && d < bd) { best = r; bd = d; }
     }
-    D.swings--;
+    const raging = rageT > 0;
+    if (!raging) D.swings--;
     if (best) {
       hitRock(best, x, y);
-      if (V.free && Math.random() < V.free) { D.swings++; text(x, y + 22 * UI, 'Coup gratuit', '#bfe6ff', 16); }
+      if (!raging && V.free && Math.random() < V.free) { D.swings++; text(x, y + 22 * UI, 'Coup gratuit', '#bfe6ff', 16); }
     } else missAt(x, y);
-    if (D.swings > 0 && D.swings <= 3) Sfx.lowTick();
-    if (D.swings <= 0) { D.swings = 0; ending = 0.0001; queued = false; }
+    if (!raging && D.swings > 0 && D.swings <= 3) Sfx.lowTick();
+    if (D.swings <= 0) { D.swings = 0; queued = false; }
     updateHUD();
   }
 
@@ -304,7 +313,11 @@
       text(x, y - 16 * UI, blunt ? `${dmgFmt(dmg)} · dur` : dmgFmt(dmg), blunt ? '#d6d9e0' : '#fff6e6', 18);
     }
     r.weak = newWeak();
+    if (rageT > 0) sparks(x, y, 6, '255,140,60', 260);
     if (r.hp <= 1e-9) breakRock(r);
+    // effets des compétences de la branche Pouvoirs
+    if (V.boomProc && Math.random() < V.boomProc) after(0.05, () => boomAt(x, y, r.R * 1.9, V.dmg * 3, false));
+    if (V.zapProc && Math.random() < V.zapProc) after(0.04, () => arcFrom(r, x, y));
     comboUI(true);
   }
 
@@ -340,7 +353,7 @@
 
   function explode(r) {
     Sfx.boom();
-    flash = 0.7;
+    flash = 0.7; flashCol = '255,190,110';
     if (fxOn()) { shake = Math.max(shake, 14); freeze = Math.max(freeze, 0.07); }
     ring(r.x, r.y, r.R * 0.4, r.R * 3.4, '255,170,80', 9, 0.45);
     sparks(r.x, r.y, 34, '255,160,70', 520);
@@ -365,6 +378,176 @@
       text(o.x, o.y - o.R * 0.4, dmgFmt(dmg), '#ffe9c8', 16);
       if (o.hp <= 1e-9) breakRock(o);
     }
+  }
+
+  // ================= Pouvoirs =================
+  const POWERS = [
+    { id: 'dyn', name: 'Dynamite', key: '1', target: true, n: () => V.dynN },
+    { id: 'zap', name: 'Éclair', key: '2', target: true, n: () => V.zapN },
+    { id: 'quake', name: 'Séisme', key: '3', target: false, n: () => V.quakeN },
+    { id: 'rage', name: 'Frénésie', key: '4', target: false, n: () => V.rageN },
+  ];
+  const powerLeft = (id) => (D && D.act ? D.act[id] || 0 : 0);
+  const anyPowerLeft = () => POWERS.some((p) => p.n() > 0 && powerLeft(p.id) > 0);
+  const effectsBusy = () => timers.length > 0 || rageT > 0 || parts.some((p) => p.type === 'stick');
+  const liveRocks = () => slots.map((s) => s.rock).filter((o) => o && o.age > 0.1);
+
+  function renderPowers() {
+    const box = $('#powers'), hint = $('#pwHint');
+    if (!D) { box.innerHTML = ''; hint.hidden = true; return; }
+    box.innerHTML = POWERS.map((p) => {
+      const max = p.n(), left = powerLeft(p.id), locked = max <= 0, on = p.id === 'rage' && rageT > 0;
+      const cls = `pw${locked ? ' locked' : left <= 0 && !on ? ' empty' : ''}${armed === p.id ? ' armed' : ''}${p.id === 'rage' && rageT > 0 ? ' active' : ''}${lastCall && left > 0 && !locked ? ' call' : ''}`;
+      const label = locked ? `${p.name} : se débloque dans l’arbre de compétences, branche Pouvoirs` : `${p.name} : ${left} sur ${max} aujourd’hui (touche ${p.key})`;
+      return `<button class="${cls}" data-pw="${p.id}" aria-label="${label}" title="${label}"${p.target ? ` aria-pressed="${armed === p.id}"` : ''}>
+        <span class="key" aria-hidden="true">${p.key}</span>${PICON[p.id]}<span class="nm">${p.name}</span>${locked ? `<span class="n lock" aria-hidden="true">${LOCK}</span>` : `<span class="n">${left}</span>`}</button>`;
+    }).join('') + (lastCall ? '<button class="pw end" data-pw="end">Rentrer au terrier</button>' : '');
+    const msg = armed === 'dyn' ? 'Touchez la paroi pour lancer la dynamite'
+      : armed === 'zap' ? 'Touchez une roche pour appeler l’éclair'
+      : lastCall ? 'Plus de coups de pioche : utilisez vos pouvoirs ou rentrez' : '';
+    hint.textContent = msg; hint.hidden = !msg;
+  }
+  function usePower(id, x, y) {
+    if (!D || ending || modalOpen) return;
+    if (id === 'end') { lastCall = false; D.act = { dyn: 0, zap: 0, quake: 0, rage: 0 }; renderPowers(); return; }
+    const p = POWERS.find((q) => q.id === id);
+    if (!p) return;
+    if (p.n() <= 0) {
+      Sfx.deny();
+      text(W / 2, layout.top + (layout.floor - layout.top) * 0.5, `${p.name} : à débloquer dans l’arbre, branche Pouvoirs`, '#f0d8b8', 19);
+      return;
+    }
+    if (powerLeft(id) <= 0) { Sfx.deny(); return; }
+    if (id === 'rage' && rageT > 0) return;
+    if (p.target && x === undefined) {
+      armed = armed === id ? null : id;
+      if (armed) Sfx.arm();
+      ptr.down = false; queued = false;
+      renderPowers();
+      return;
+    }
+    D.act[id]--; armed = null; S.stats.powers++;
+    if (id === 'dyn') throwDynamite(x, y);
+    else if (id === 'zap') lightning(x, y);
+    else if (id === 'quake') quake();
+    else frenzy();
+    renderPowers(); saveLocal();
+  }
+  function powerOrigin(id) {
+    const el = document.querySelector(`[data-pw="${id}"]`), r = cv.getBoundingClientRect();
+    if (!el) return { x: W / 2, y: H };
+    const b = el.getBoundingClientRect();
+    return { x: b.left - r.left + b.width / 2, y: b.top - r.top + b.height / 2 };
+  }
+  // Inflige des dégâts à une roche (pouvoirs, explosions) et la casse si besoin.
+  function blast(o, dmg, col, size = 18) {
+    if (!o || !o.slot || o.slot.rock !== o) return;
+    o.hp -= dmg; o.sqv += 7; o.flash = 1; o.hitT = 1;
+    if (!o.t.stamina && o.cracks.length < 7) o.cracks.push(makeCrack(rand(-0.4, 0.4), rand(-0.4, 0.4)));
+    text(o.x, o.y - o.R * 0.5, dmgFmt(dmg), col, size);
+    if (o.hp <= 1e-9) breakRock(o);
+  }
+  function throwDynamite(x, y) {
+    const o = powerOrigin('dyn');
+    Sfx.fuse();
+    parts.push({ type: 'stick', sx: o.x, sy: o.y, tx: x, ty: y, x: o.x, y: o.y, rot: 0, life: 0, max: 0.48, done: () => boomAt(x, y, 150 * UI * V.dynR, V.dmg * V.dynDmg, true) });
+  }
+  function boomAt(x, y, rad, dmg, big) {
+    if (!D) return;
+    if (big) Sfx.boom(); else Sfx.pop();
+    flash = Math.max(flash, big ? 0.9 : 0.35); flashCol = '255,190,110';
+    if (fxOn()) { shake = Math.max(shake, big ? 18 : 7); freeze = Math.max(freeze, big ? 0.08 : 0.03); }
+    ring(x, y, rad * 0.15, rad * 1.05, '255,170,80', big ? 10 : 5, 0.45);
+    ring(x, y, rad * 0.1, rad * 0.65, '255,240,200', 4, 0.3);
+    sparks(x, y, big ? 46 : 16, '255,160,70', big ? 640 : 380);
+    dust(x, y, big ? 18 : 6, '120,100,90', big ? 2 : 1.2);
+    if (big) text(x, y - 40 * UI, 'BOUM !', '#ffb26b', 34, true);
+    for (const o of liveRocks()) if (Math.hypot(o.x - x, o.y - y) < rad + o.R * 0.6) blast(o, dmg, '#ffb26b', big ? 22 : 18);
+  }
+  function boltPts(x0, y0, x1, y1) {
+    const len = Math.hypot(x1 - x0, y1 - y0) || 1, n = Math.max(4, Math.round(len / (22 * UI)));
+    const nx = -(y1 - y0) / len, ny = (x1 - x0) / len;
+    const pts = [[x0, y0]];
+    for (let i = 1; i < n; i++) { const t = i / n, off = rand(-1, 1) * len * 0.07; pts.push([lerp(x0, x1, t) + nx * off, lerp(y0, y1, t) + ny * off]); }
+    pts.push([x1, y1]);
+    return pts;
+  }
+  function bolt(x0, y0, x1, y1, w = 1) {
+    const pts = boltPts(x0, y0, x1, y1), forks = [];
+    const ang0 = Math.atan2(y1 - y0, x1 - x0);
+    for (let k = 0; k < 2 && pts.length > 3; k++) {
+      const a = pts[1 + ((Math.random() * (pts.length - 2)) | 0)], ang = ang0 + rand(-1, 1), l = rand(28, 70) * UI;
+      forks.push(boltPts(a[0], a[1], a[0] + Math.cos(ang) * l, a[1] + Math.sin(ang) * l));
+    }
+    addP({ type: 'bolt', pts, forks, w, life: 0, max: 0.34 });
+  }
+  function lightning(x, y) {
+    const rocks = liveRocks();
+    if (!rocks.length) return;
+    const d = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+    rocks.sort((a, b) => d(a, { x, y }) - d(b, { x, y }));
+    const chain = [rocks[0]];
+    while (chain.length < 1 + V.zapChain) {
+      const last = chain[chain.length - 1];
+      const next = rocks.filter((o) => !chain.includes(o)).sort((a, b) => d(a, last) - d(b, last))[0];
+      if (!next) break;
+      chain.push(next);
+    }
+    Sfx.zap(1);
+    flash = Math.max(flash, 0.75); flashCol = '190,225,255';
+    if (fxOn()) shake = Math.max(shake, 9);
+    let from = { x: chain[0].x + rand(-40, 40) * UI, y: -10 };
+    chain.forEach((o, i) => {
+      const f = from, to = { x: o.x, y: o.y };
+      after(i * 0.09, () => {
+        bolt(f.x, f.y, to.x, to.y, i === 0 ? 1.4 : 1);
+        sparks(to.x, to.y, 14, '170,220,255', 420);
+        ring(to.x, to.y, 6, o.R * 1.4, '190,230,255', 5, 0.3);
+        if (i) Sfx.zap(0.5);
+        blast(o, V.dmg * 6, '#bfe6ff', 22);
+      });
+      from = to;
+    });
+  }
+  // Pioche foudroyante : un arc part de la roche frappée vers les deux plus proches.
+  function arcFrom(r, x, y) {
+    const near = liveRocks().filter((o) => o !== r).sort((a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y)).slice(0, 2);
+    if (!near.length) return;
+    Sfx.zap(0.45);
+    flash = Math.max(flash, 0.25); flashCol = '190,225,255';
+    for (const o of near) {
+      bolt(x, y, o.x, o.y, 0.7);
+      sparks(o.x, o.y, 8, '170,220,255', 300);
+      blast(o, V.dmg * 2.5, '#bfe6ff', 18);
+    }
+  }
+  function quake() {
+    Sfx.quake();
+    quakeT = 0.9;
+    const cx = W / 2, P = WALLS[S.depth];
+    for (const o of liveRocks()) {
+      after(0.08 + (Math.abs(o.x - cx) / W) * 0.4, () => {
+        blast(o, V.dmg * V.quakeDmg, '#f3d9a8', 20);
+        dust(o.x, o.y + o.R * 0.7, 6, '200,180,150', 1.2);
+      });
+    }
+    for (let i = 0; i < 26; i++) addP({ type: 'dust', x: rand(0, W), y: layout.top + rand(-10, 30), vx: rand(-10, 10), vy: rand(80, 220) * UI, life: 0, max: rand(0.8, 1.4), r: rand(5, 11) * UI, col: '190,170,140' });
+    for (let i = 0; i < 22; i++) addP({ type: 'chip', x: rand(0, W), y: layout.top - 10, vx: rand(-30, 30), vy: rand(0, 120), g: 1100 * UI, life: 0, max: rand(0.9, 1.3), col: [P.bands[0], P.bands[1], P.peb][i % 3], s: rand(3, 6) * UI, rot: rand(0, TAU), vr: rand(-10, 10), floor: layout.floor + rand(0, 26) });
+    text(W / 2, layout.top + (layout.floor - layout.top) * 0.35, 'Séisme !', '#f3d9a8', 38, true);
+  }
+  function frenzy() {
+    rageT = V.rageDur;
+    Sfx.rage();
+    flash = Math.max(flash, 0.6); flashCol = '255,120,80';
+    text(W / 2, layout.top + (layout.floor - layout.top) * 0.35, 'Frénésie !', '#ff9a6a', 40, true);
+  }
+  // Fin de journée : on attend les effets en cours et on laisse utiliser les pouvoirs restants.
+  function checkEnd() {
+    if (!D || ending || D.swings > 0 || rageT > 0) return;
+    if (anyPowerLeft()) { if (!lastCall) { lastCall = true; renderPowers(); } return; }
+    if (effectsBusy()) return;
+    if (lastCall) { lastCall = false; renderPowers(); }
+    armed = null; ending = 0.0001; queued = false;
   }
 
   function missAt(x, y) {
@@ -403,7 +586,8 @@
 
   function finishDay() {
     const sum = { ...D };
-    ending = 0;
+    ending = 0; armed = null; rageT = 0; lastCall = false; timers.length = 0;
+    $('#powers').innerHTML = ''; $('#pwHint').hidden = true;
     S.stats.days++;
     S.lastEarned = sum.earned;
     S.mineDay = null; D = null;
@@ -437,8 +621,23 @@
     if (freeze > 0) { freeze -= rdt; return; }
     const dt = rdt;
     cool -= dt;
-    if (D && !ending && (queued || ptr.down) && cool <= 0 && ptr.inside && !modalOpen) {
-      swingAt(ptr.x, ptr.y); queued = false; cool = 1 / V.rate;
+    for (let i = timers.length - 1; i >= 0; i--) {
+      timers[i].t -= dt;
+      if (timers[i].t <= 0) { const f = timers[i].fn; timers.splice(i, 1); f(); }
+    }
+    if (rageT > 0) {
+      rageT -= dt;
+      const b = document.querySelector('[data-pw="rage"]');
+      if (b) b.style.setProperty('--p', clamp(rageT / V.rageDur, 0, 1));
+      if (rageT <= 0) { rageT = 0; text(W / 2, layout.top + (layout.floor - layout.top) * 0.35, 'Fin de la frénésie', '#f0d8b8', 24); renderPowers(); }
+    }
+    if (quakeT > 0) { quakeT -= dt; if (fxOn()) shake = Math.max(shake, 4 + 16 * Math.max(0, quakeT) / 0.9); }
+    if (D && !ending && !armed && (D.swings > 0 || rageT > 0) && (queued || ptr.down) && cool <= 0 && ptr.inside && !modalOpen) {
+      swingAt(ptr.x, ptr.y); queued = false; cool = 1 / (V.rate * (rageT > 0 ? 1.5 : 1));
+    }
+    if (D && !ending) {
+      if (D.swings <= 0) checkEnd();
+      else if (lastCall) { lastCall = false; renderPowers(); }
     }
     if (D && !ending) {
       for (const s of slots) {
@@ -476,6 +675,7 @@
     updateParticles(dt);
     shake *= Math.exp(-dt * 11);
     flash = Math.max(0, flash - dt * 2.5);
+    if (flash <= 0) flashCol = '255,190,110';
     if (ending) {
       ending += dt;
       const coinsLeft = parts.some((p) => p.type === 'coin');
@@ -529,8 +729,14 @@
         case 'text':
           p.y += p.vy * dt; p.vy *= 0.92;
           break;
+        case 'stick': {
+          const t = Math.min(1, p.life / p.max), hgt = Math.min(160 * UI, Math.hypot(p.tx - p.sx, p.ty - p.sy) * 0.45);
+          p.x = lerp(p.sx, p.tx, t); p.y = lerp(p.sy, p.ty, t) - Math.sin(t * Math.PI) * hgt; p.rot += dt * 14;
+          if (Math.random() < dt * 40) addP({ type: 'spark', x: p.x, y: p.y, vx: rand(-80, 80), vy: rand(-80, 20), g: 200, life: 0, max: 0.3, col: '255,210,110', len: 5 });
+          break;
+        }
       }
-      if (p.life >= p.max) parts.splice(i, 1);
+      if (p.life >= p.max) { parts.splice(i, 1); if (p.done) p.done(); }
     }
   }
   function bumpMoney() {
@@ -580,9 +786,33 @@
       g.addColorStop(0, 'rgba(255,214,150,0.12)'); g.addColorStop(1, 'rgba(255,200,130,0)');
       c.fillStyle = g; c.fillRect(ptr.x - 130 * UI, ptr.y - 130 * UI, 260 * UI, 260 * UI); c.restore();
     }
-    if (flash > 0) { c.fillStyle = `rgba(255,190,110,${flash * 0.35})`; c.fillRect(0, 0, W, H); }
-    const showPick = D && (ptr.type === 'mouse' ? ptr.inside : performance.now() - ptr.lastT < 900);
-    if (showPick) drawPickAt(c);
+    if (rageT > 0) {
+      const a = 0.42 + Math.sin(time * 10) * 0.1;
+      const g = c.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.22, W / 2, H / 2, Math.max(W, H) * 0.62);
+      g.addColorStop(0, 'rgba(255,80,40,0)'); g.addColorStop(1, `rgba(255,80,40,${a})`);
+      c.fillStyle = g; c.fillRect(0, 0, W, H);
+    }
+    if (flash > 0) { c.fillStyle = `rgba(${flashCol},${flash * 0.35})`; c.fillRect(0, 0, W, H); }
+    const showPtr = D && (ptr.type === 'mouse' ? ptr.inside : performance.now() - ptr.lastT < 900);
+    if (showPtr && armed) drawReticle(c);
+    else if (showPtr) drawPickAt(c);
+  }
+  function drawReticle(c) {
+    const x = ptr.x, y = ptr.y, dyn = armed === 'dyn';
+    const rad = dyn ? 150 * UI * V.dynR : 34 * UI, col = dyn ? '#ffb26b' : '#bfe6ff';
+    c.save();
+    c.fillStyle = dyn ? 'rgba(255,140,60,0.12)' : 'rgba(150,200,255,0.12)';
+    c.beginPath(); c.arc(x, y, rad, 0, TAU); c.fill();
+    c.setLineDash([10, 8]); c.lineDashOffset = -time * 30;
+    c.strokeStyle = INK; c.lineWidth = 5; c.stroke();
+    c.strokeStyle = col; c.lineWidth = 2.5; c.stroke();
+    c.setLineDash([]);
+    const l = 12 * UI;
+    for (const [w, s] of [[6, INK], [2.5, col]]) {
+      c.strokeStyle = s; c.lineWidth = w; c.lineCap = 'round';
+      c.beginPath(); c.moveTo(x - l, y); c.lineTo(x + l, y); c.moveTo(x, y - l); c.lineTo(x, y + l); c.stroke();
+    }
+    c.restore();
   }
 
   function drawRock(c, r) {
@@ -670,6 +900,14 @@
       } else if (p.type === 'drop') {
         c.globalAlpha = 1;
         c.beginPath(); c.arc(p.x, p.y, p.r, 0, TAU); c.fillStyle = '#7cc3ea'; c.fill(); c.strokeStyle = INK; c.lineWidth = 1.5; c.stroke();
+      } else if (p.type === 'stick') {
+        c.globalAlpha = 1;
+        c.save(); c.translate(p.x, p.y); c.rotate(p.rot); c.scale(UI, UI);
+        c.fillStyle = '#c8402e'; c.strokeStyle = INK; c.lineWidth = 2.5;
+        c.beginPath(); c.roundRect(-7, -18, 14, 36, 4); c.fill(); c.stroke();
+        c.fillStyle = '#f3e6cc'; c.fillRect(-7, -4, 14, 7); c.strokeRect(-7, -4, 14, 7);
+        c.beginPath(); c.moveTo(0, -18); c.quadraticCurveTo(6, -26, 2, -31); c.stroke();
+        c.restore();
       }
     }
     c.globalAlpha = 1;
@@ -685,6 +923,16 @@
         const t = p.life / p.max, e = 1 - (1 - t) ** 3;
         c.strokeStyle = `rgba(${p.col},${(1 - t) * 0.8})`; c.lineWidth = p.w * (1 - t) + 0.5;
         c.beginPath(); c.arc(p.x, p.y, lerp(p.r0, p.r1, e), 0, TAU); c.stroke();
+      } else if (p.type === 'bolt') {
+        const a = k * (0.55 + Math.random() * 0.45);
+        c.lineJoin = 'round';
+        for (const pts of [p.pts, ...p.forks]) {
+          const m = pts === p.pts ? 1 : 0.5;
+          c.beginPath(); pts.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y)));
+          c.strokeStyle = `rgba(110,170,255,${a * 0.45})`; c.lineWidth = 14 * m * p.w * UI; c.stroke();
+          c.strokeStyle = `rgba(200,230,255,${a * 0.85})`; c.lineWidth = 5 * m * p.w * UI; c.stroke();
+          c.strokeStyle = `rgba(255,255,255,${a})`; c.lineWidth = 2 * m * p.w * UI; c.stroke();
+        }
       }
     }
     c.restore();
@@ -1027,6 +1275,13 @@
     saveLocal();
   }
 
+  const PICON = {
+    dyn: svg('<rect x="11" y="9" width="10" height="20" rx="3" fill="#c8402e"/><rect x="11" y="16" width="10" height="5" fill="#f3e6cc"/><path d="M16 9c0-3 3-4 5-6"/><path d="M22 2l2-1M24 5l2 0M21 0l0 0" stroke="#e8a23a"/>'),
+    zap: svg('<path d="M19 2L7 18h8l-3 12 13-17h-8z" fill="#f2d14e"/>'),
+    quake: svg('<path d="M2 22h28" /><path d="M5 22l4-5 4 4 3-7 4 6 3-3 4 5" stroke="#8a6c55"/><path d="M8 27l3-3 2 3 3-3 3 3 2-2" stroke-width="1.8"/><path d="M6 9l2 3M16 5v4M26 9l-2 3" stroke="#c8643c"/>'),
+    rage: svg('<path d="M16 30c-7 0-10-5-10-10 0-7 6-9 6-16 3 2 6 6 6 9 1-2 2-4 2-6 5 4 7 8 7 13 0 6-4 10-11 10z" fill="#e8553a"/><path d="M16 30c-3 0-5-2-5-5 0-3 3-5 3-8 3 2 6 5 6 8s-1 5-4 5z" fill="#f2c14e"/>'),
+  };
+  const LOCK = '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="7" width="10" height="8" rx="2" fill="#2a1a12"/><path d="M5 7V5a3 3 0 0 1 6 0v2" fill="none" stroke="#2a1a12" stroke-width="2"/></svg>';
   const SICON = {
     f1: ICON.gants, f2: ICON.precis, f3: ICON.affutage,
     f4: svg('<circle cx="16" cy="16" r="4" fill="#c8643c"/><path d="M10 9a9 9 0 0 0 0 14M22 9a9 9 0 0 1 0 14M5 5a15 15 0 0 0 0 22M27 5a15 15 0 0 1 0 22"/>'),
@@ -1051,6 +1306,12 @@
     e1: ICON.lampe, e2: ICON.forge, e3: ICON.carte, e5: pickIcon(2),
     e4: svg('<circle cx="16" cy="16" r="12" fill="#e8d4ae"/><path d="M16 6l3.5 10L16 26l-3.5-10z" fill="#c8643c"/><circle cx="16" cy="16" r="1.6" fill="#2a1a12"/>'),
     e6: ICON.galerie,
+    p1: PICON.dyn,
+    p2: svg('<path d="M16 3l3 7 7-3-3 7 7 2-7 3 3 8-8-4-2 8-3-8-7 3 3-7-7-3 7-2-3-7 7 3z" fill="#f08a3a"/><circle cx="16" cy="16" r="4" fill="#ffe08a"/>'),
+    p3: PICON.zap,
+    p4: PICON.quake,
+    p5: svg('<path d="M23 7L8 28" stroke-width="5"/><path d="M23 7L8 28" stroke="#9a6a3e" stroke-width="2.6"/><path d="M6 11c6-7 16-8 22-1-7-3-14-2-22 1z" fill="#cfd6db"/><path d="M27 14l-5 6h4l-3 6" stroke="#4f8fb8" stroke-width="2.4"/>'),
+    p6: PICON.rage,
   };
   const skillLv = (id) => S.skills[id] || 0;
   const skillOpen = (k) => k.req.every((q) => skillLv(q) >= 1);
@@ -1058,9 +1319,14 @@
   let selNode = null;
 
   function makeDraw() {
-    const av = SKILLS.filter((k) => skillLv(k.id) < k.max && skillOpen(k));
-    for (let i = av.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [av[i], av[j]] = [av[j], av[i]]; }
-    S.draw = { ids: av.slice(0, 3).map((k) => k.id), chosen: null, spent: 0 };
+    const av = SKILLS.filter((k) => skillLv(k.id) < k.max && skillOpen(k)), ids = [];
+    const w = (k) => (k.br === 'pouvoir' ? 2 : 1);
+    while (ids.length < 3 && av.length) {
+      let r = Math.random() * av.reduce((a, k) => a + w(k), 0), i = 0;
+      for (; i < av.length - 1; i++) { r -= w(av[i]); if (r <= 0) break; }
+      ids.push(av.splice(i, 1)[0].id);
+    }
+    S.draw = { ids, chosen: null, spent: 0 };
     selNode = S.draw.ids[0] || null;
   }
 
@@ -1231,6 +1497,7 @@
       <li>Visez l'étoile qui scintille : c'est le point faible, il fait triple dégâts.</li>
       <li>Un coup dans le vide coûte un coup de pioche et casse le combo.</li>
       <li>Les gourdes rendent quelques coups (pas plus de la moitié de la journée), les pierres-pétards explosent, les pépites filantes se cueillent gratuitement.</li>
+      <li>Les pouvoirs sont en bas de l'écran : la dynamite (touche 1) se lance une fois par jour. L'arbre de compétences débloque l'éclair, le séisme, la frénésie et des coups qui explosent ou foudroient.</li>
       <li>Au terrier, payez les factures avant l'échéance (en avance, c'est mieux) et améliorez votre matériel.</li>
       <li>Une facture impayée, c'est la faillite. Les factures payées rapportent des points de souvenir : trois compétences de l'arbre sont tirées au sort, vous en choisissez une et l'améliorez pour toujours.</li>
     </ul>`;
@@ -1288,6 +1555,7 @@
     if (!D || modalOpen) return;
     Sfx.init();
     setPtr(e);
+    if (armed) { e.preventDefault(); ptr.down = false; queued = false; cool = 0.25; usePower(armed, ptr.x, ptr.y); return; }
     try { cv.setPointerCapture(e.pointerId); } catch (err) { /* rien */ }
     ptr.down = true; queued = true;
     e.preventDefault();
@@ -1301,6 +1569,15 @@
   cv.addEventListener('keydown', (e) => {
     if (!D || modalOpen) return;
     const k = e.key;
+    if (k >= '1' && k <= '4') { e.preventDefault(); Sfx.init(); usePower(POWERS[+k - 1].id); return; }
+    if (k === 'Escape' && armed) { armed = null; renderPowers(); return; }
+    if (armed && (k === ' ' || k === 'Enter')) {
+      e.preventDefault();
+      if (focusIdx < 0 || !slots[focusIdx] || !slots[focusIdx].rock) focusIdx = slots.findIndex((s) => s.rock);
+      const s = slots[focusIdx];
+      if (s) { ptr.type = 'kbd'; ptr.x = s.x; ptr.y = s.y; ptr.inside = true; ptr.lastT = performance.now(); usePower(armed, s.x, s.y); }
+      return;
+    }
     if (['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp'].includes(k)) {
       e.preventDefault();
       const dir = k === 'ArrowRight' || k === 'ArrowDown' ? 1 : -1;
@@ -1318,6 +1595,11 @@
     }
   });
 
+  $('#powers').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-pw]');
+    if (!b) return;
+    Sfx.init(); usePower(b.dataset.pw); focusEl(cv);
+  });
   $('#btnDescend').addEventListener('click', tryDescend);
   $('#btnOptions').addEventListener('click', showOptions);
   $('#btnOptions2').addEventListener('click', showOptions);
